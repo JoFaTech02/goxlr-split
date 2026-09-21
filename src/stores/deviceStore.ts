@@ -1,0 +1,85 @@
+import { create } from 'zustand'
+import { api, errorMessage } from '../lib/api'
+import type { DeviceState, MixerChannel, Overview, Place, Theme } from '../lib/types'
+
+/** States the Create or Repair button can fix. */
+const FIXABLE: DeviceState[] = ['missing', 'stale', 'wrongChannels']
+
+type DeviceStoreState = {
+  overview: Overview | null
+  loadError: string | null
+  busy: boolean
+  load: () => Promise<void>
+  setOverview: (overview: Overview) => void
+  setMixer: (mixer: MixerChannel[]) => void
+  /** These reject with the backend's message, so the caller can show it. */
+  createDevices: () => Promise<void>
+  removeDevices: () => Promise<void>
+  setKeepDevices: (keep: boolean) => Promise<void>
+  setUseDefaults: (enabled: boolean) => Promise<void>
+  setAppChannel: (bundleId: string, name: string, channel: string) => Promise<void>
+  setStartAtLogin: (enabled: boolean) => Promise<void>
+  dismissSuggestion: (bundleId: string) => Promise<void>
+  setSuggestions: (enabled: boolean) => Promise<void>
+  setShowQuietApps: (enabled: boolean) => Promise<void>
+  setDesign: (theme: Theme, liveLevels: boolean) => Promise<void>
+  setFriendsHear: (source: string, on: boolean) => Promise<void>
+  setShowIn: (place: Place) => Promise<void>
+}
+
+export const useDeviceStore = create<DeviceStoreState>()((set, get) => {
+  const run = async (action: () => Promise<Overview>) => {
+    if (get().busy) return
+    set({ busy: true })
+    try {
+      set({ overview: await action(), loadError: null })
+    } finally {
+      set({ busy: false })
+    }
+  }
+
+  return {
+    overview: null,
+    loadError: null,
+    busy: false,
+    load: async () => {
+      try {
+        set({ overview: await api.getOverview(), loadError: null })
+      } catch (e) {
+        set({ loadError: errorMessage(e) })
+      }
+    },
+    setOverview: overview => set({ overview, loadError: null }),
+    setMixer: mixer => set(s => (s.overview ? { overview: { ...s.overview, mixer } } : s)),
+    createDevices: () => run(api.createDevices),
+    removeDevices: () => run(api.removeDevices),
+    setKeepDevices: keep => run(() => api.setKeepDevices(keep)),
+    setAppChannel: (bundleId, name, channel) => run(() => api.setAppChannel(bundleId, name, channel)),
+    setUseDefaults: enabled => run(() => api.setUseDefaults(enabled)),
+    setStartAtLogin: enabled => run(() => api.setStartAtLogin(enabled)),
+    dismissSuggestion: bundleId => run(() => api.dismissSuggestion(bundleId)),
+    setSuggestions: enabled => run(() => api.setSuggestions(enabled)),
+    setShowQuietApps: enabled => run(() => api.setShowQuietApps(enabled)),
+    setDesign: (theme, liveLevels) => run(() => api.setDesign(theme, liveLevels)),
+    setFriendsHear: (source, on) => run(() => api.setFriendsHear(source, on)),
+    setShowIn: place => run(() => api.setShowIn(place)),
+  }
+})
+
+export const useConnected = () => useDeviceStore(s => s.overview?.status.goxlr != null)
+
+/** 'create' when any device is missing, 'repair' when some only need fixing, null when there is nothing to do. */
+export const useFixAction = () =>
+  useDeviceStore(s => {
+    const status = s.overview?.status
+    if (!status?.goxlr) return null
+    if (status.devices.some(d => d.state === 'missing')) return 'create'
+    return status.devices.some(d => FIXABLE.includes(d.state)) ? 'repair' : null
+  })
+
+/** Devices that are fine, or cannot be judged because the GoXLR is unplugged. */
+export const useHealthyCount = () =>
+  useDeviceStore(s => s.overview?.status.devices.filter(d => d.state === 'ok').length ?? 0)
+
+export const useExistingCount = () =>
+  useDeviceStore(s => s.overview?.status.devices.filter(d => d.state !== 'missing').length ?? 0)

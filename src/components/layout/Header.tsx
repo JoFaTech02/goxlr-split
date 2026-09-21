@@ -1,0 +1,90 @@
+import { Plus } from 'lucide-react'
+import { useCallback } from 'react'
+import { errorMessage } from '../../lib/api'
+import {
+  ADD_APP,
+  CREATE,
+  GOXLR_NOT_FOUND,
+  REPAIR,
+  STATUS_CREATED,
+  STATUS_REPAIRED,
+  VIEW_MIXER,
+  VIEW_SETUP,
+  goxlrConnected,
+} from '../../lib/text'
+import { btnPrimarySmall, btnSecondarySmall, pill } from '../../lib/ui'
+import { useAppStore } from '../../stores/appStore'
+import type { View } from '../../stores/appStore'
+import { useDeviceStore, useFixAction } from '../../stores/deviceStore'
+import { Segmented } from '../ui/Segmented'
+
+const VIEWS: { id: View; label: string }[] = [
+  { id: 'mixer', label: VIEW_MIXER },
+  { id: 'setup', label: VIEW_SETUP },
+]
+
+/** Centres a 24px-high item on the 20px line the window buttons sit on. */
+const ON_BUTTON_LINE = 'mt-2'
+
+export function Header() {
+  const goxlr = useDeviceStore(s => s.overview?.status.goxlr ?? null)
+  const loaded = useDeviceStore(s => s.overview !== null)
+  const busy = useDeviceStore(s => s.busy)
+  const createDevices = useDeviceStore(s => s.createDevices)
+  const view = useAppStore(s => s.view)
+  const setView = useAppStore(s => s.setView)
+  const setStatus = useAppStore(s => s.setStatus)
+  const setAdding = useAppStore(s => s.setAdding)
+  const fixAction = useFixAction()
+
+  // The popup first, the app inside it: one place for the whole job.
+  const add = useCallback(() => {
+    setView('mixer')
+    setAdding({ app: null })
+  }, [setAdding, setView])
+
+  const fix = useCallback(async () => {
+    const done = fixAction === 'repair' ? STATUS_REPAIRED : STATUS_CREATED
+    try {
+      await createDevices()
+      setStatus({ kind: 'ok', text: done })
+    } catch (e) {
+      setStatus({ kind: 'error', text: errorMessage(e) })
+    }
+  }, [fixAction, createDevices, setStatus])
+
+  return (
+    <header
+      data-tauri-drag-region
+      className="flex h-[50px] shrink-0 items-start gap-3 border-b border-line bg-solid/40 pr-4 pl-[92px]"
+    >
+      {loaded && (
+        <span data-tauri-drag-region className={`${pill} ${ON_BUTTON_LINE}`} role="status">
+          <span className={`size-2 shrink-0 rounded-full ${goxlr ? 'bg-success' : 'bg-warning'}`} />
+          <span data-tauri-drag-region className="truncate">
+            {goxlr ? goxlrConnected(goxlr) : GOXLR_NOT_FOUND}
+          </span>
+        </span>
+      )}
+      <div data-tauri-drag-region className="ml-auto flex h-10 shrink-0 items-center gap-3">
+        {fixAction && (
+          <button type="button" className={btnPrimarySmall} onClick={fix} disabled={busy}>
+            {fixAction === 'repair' ? REPAIR : CREATE}
+          </button>
+        )}
+        {goxlr && (
+          <button type="button" className={btnSecondarySmall} onClick={add}>
+            <Plus className="size-3.5" strokeWidth={2} />
+            {ADD_APP}
+          </button>
+        )}
+        <Segmented
+          label="View"
+          options={VIEWS.map(v => v.label)}
+          value={VIEWS.find(v => v.id === view)?.label ?? VIEW_MIXER}
+          onChange={label => setView(VIEWS.find(v => v.label === label)?.id ?? 'mixer')}
+        />
+      </div>
+    </header>
+  )
+}
