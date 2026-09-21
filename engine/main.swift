@@ -1,0 +1,642 @@
+// goxlr-route — the audio engine inside GoXLR Split.
+//
+// Per-app routing, the way Windows offers it and macOS does not: catch one
+// app's sound with a CoreAudio process tap (which also mutes the original),
+// and play it on the GoXLR channel pair the user picked.
+//
+//   goxlr-route apps [bundle id ...]   print the running apps that use sound, plus the named
+//                                      apps whether running or not, as JSON, and exit
+//   goxlr-route info <path to .app>    print that one app, as JSON, and exit
+//   goxlr-route run    read {"rules":[...]} and {"meters":true} lines on stdin,
+//                      write {"rules":[...]} state lines and {"levels":[...]} meter lines on stdout
+//
+// `run` exits when stdin closes, so it can never outlive the app that started
+// it. Its taps and devices are private to this process and vanish with it,
+// which un-mutes every app.
+
+import AppKit
+import CoreAudio
+import Foundation
+
+let goxlrMarker = "TC-Helicon:GoXLR"
+let ourPrefix = "goxlr-fix::"
+let systemObject = AudioObjectID(kAudioObjectSystemObject)
+
+// MARK: - CoreAudio helpers
+
+func address(_ selector: AudioObjectPropertySelector,
+             _ scope: AudioObjectPropertyScope = kAudioObjectPropertyScopeGlobal) -> AudioObjectPropertyAddress {
+    AudioObjectPropertyAddress(mSelector: selector, mScope: scope, mElement: kAudioObjectPropertyElementMain)
+}
+
+func objectList(_ object: AudioObjectID, _ selector: AudioObjectPropertySelector,
+                _ scope: AudioObjectPropertyScope = kAudioObjectPropertyScopeGlobal) -> [AudioObjectID] {
+    var addr = address(selector, scope)
+    var size: UInt32 = 0
+    guard AudioObjectGetPropertyDataSize(object, &addr, 0, nil, &size) == 0, size > 0 else { return [] }
+    var ids = [AudioObjectID](repeating: 0, count: Int(size) / MemoryLayout<AudioObjectID>.size)
+    guard AudioObjectGetPropertyData(object, &addr, 0, nil, &size, &ids) == 0 else { return [] }
+    return ids
+}
+
+func stringProperty(_ object: AudioObjectID, _ selector: AudioObjectPropertySelector) -> String? {
+    var addr = address(selector)
+    var value: Unmanaged<CFString>?
+    var size = UInt32(MemoryLayout<Unmanaged<CFString>?>.size)
+    guard AudioObjectGetPropertyData(object, &addr, 0, nil, &size, &value) == 0 else { return nil }
+    return value?.takeRetainedValue() as String?
+}
+
+/// The physical GoXLR, not one of the split devices that wrap it.
+func goxlrUID() -> String? {
+    objectList(systemObject, kAudioHardwarePropertyDevices)
+        .compactMap { stringProperty($0, kAudioDevicePropertyDeviceUID) }
+        .first { $0.contains(goxlrMarker) && !$0.hasPrefix(ourPrefix) }
+}
+
+func deviceID(forUID uid: String) -> AudioObjectID? {
+    objectList(systemObject, kAudioHardwarePropertyDevices)
+        .first { stringProperty($0, kAudioDevicePropertyDeviceUID) == uid }
+}
+
+// MARK: - Which processes belong to which app
+
+struct AudioProcess {
+    let object: AudioObjectID
+    let bundleID: String
+    let pid: pid_t
+}
+
+/// CoreAudio's process objects: every process that has touched audio.
+func audioProcesses() -> [AudioProcess] {
+    objectList(systemObject, kAudioHardwarePropertyProcessObjectList).compactMap { object in
+        guard let id = stringProperty(object, kAudioProcessPropertyBundleID), !id.isEmpty else { return nil }
+        var pid: pid_t = 0
+        var size = UInt32(MemoryLayout<pid_t>.size)
+        var addr = address(kAudioProcessPropertyPID)
+        AudioObjectGetPropertyData(object, &addr, 0, nil, &size, &pid)
+        return AudioProcess(object: object, bundleID: id, pid: pid)
+    }
+}
+
+/// The process macOS holds responsible for another one. Safari's sound comes from
+/// com.apple.WebKit.GPU, whose ID says nothing about Safari, but macOS knows Safari
+/// answers for it. Not a public API; it has been in libSystem for many releases.
+@_silgen_name("responsibility_get_pid_responsible_for_pid")
+func responsiblePID(for pid: pid_t) -> pid_t
+
+func isPlaying(_ process: AudioProcess) -> Bool {
+    var running: UInt32 = 0
+    var size = UInt32(MemoryLayout<UInt32>.size)
+    var addr = address(kAudioProcessPropertyIsRunningOutput)
+    return AudioObjectGetPropertyData(process.object, &addr, 0, nil, &size, &running) == 0 && running != 0
+}
+
+func isUsingMic(_ process: AudioProcess) -> Bool {
+    var running: UInt32 = 0
+    var size = UInt32(MemoryLayout<UInt32>.size)
+    var addr = address(kAudioProcessPropertyIsRunningInput)
+    return AudioObjectGetPropertyData(process.object, &addr, 0, nil, &size, &running) == 0 && running != 0
+}
+
+func category(ofAppAt url: URL?) -> String? {
+    guard let url, let bundle = Bundle(url: url) else { return nil }
+    let value = bundle.object(forInfoDictionaryKey: "LSApplicationCategoryType") as? String
+    return value?.isEmpty == false ? value : nil
+}
+
+func pids(ofApp bundleID: String) -> [pid_t] {
+    NSRunningApplication.runningApplications(withBundleIdentifier: bundleID).map(\.processIdentifier)
+}
+
+/// An app's sound often comes from a helper. A process belongs to an app when its ID
+/// is the app's ID or starts with it and a dot (com.spotify.client.helper), or when
+/// macOS holds the app responsible for it.
+func belongs(_ process: AudioProcess, to appBundleID: String, appPIDs: [pid_t]) -> Bool {
+    if process.bundleID == appBundleID || process.bundleID.hasPrefix(appBundleID + ".") { return true }
+    return process.pid > 0 && appPIDs.contains(responsiblePID(for: process.pid))
+}
+
+struct AppInfo: Codable {
+    let bundleId: String
+    let name: String
+    let running: Bool
+    /// True while one of its processes is sending sound to a device right now.
+    let playing: Bool
+    /// True while one of its processes has a microphone open. Sound out plus mic in is a call.
+    let usingMic: Bool
+    /// What the app says it is: its LSApplicationCategoryType, such as public.app-category.music.
+    let category: String?
+    /// A small PNG, base64 encoded, so the window can show the app's real icon.
+    let icon: String?
+}
+
+let iconPixels = 64
+
+func iconPNG(_ image: NSImage?) -> String? {
+    guard let image,
+          let bitmap = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: iconPixels, pixelsHigh: iconPixels,
+                                        bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
+                                        colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0) else { return nil }
+    bitmap.size = NSSize(width: iconPixels, height: iconPixels)
+    NSGraphicsContext.saveGraphicsState()
+    NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: bitmap)
+    image.draw(in: NSRect(x: 0, y: 0, width: iconPixels, height: iconPixels))
+    NSGraphicsContext.restoreGraphicsState()
+    return bitmap.representation(using: .png, properties: [:])?.base64EncodedString()
+}
+
+func appInfo(at url: URL, running: Bool) -> AppInfo? {
+    guard let bundle = Bundle(url: url), let id = bundle.bundleIdentifier else { return nil }
+    let name = bundle.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String
+        ?? bundle.object(forInfoDictionaryKey: "CFBundleName") as? String
+        ?? url.deletingPathExtension().lastPathComponent
+    return AppInfo(bundleId: id, name: name, running: running, playing: false, usingMic: false,
+                   category: category(ofAppAt: url), icon: iconPNG(NSWorkspace.shared.icon(forFile: url.path)))
+}
+
+/// Running apps that use sound, then `alsoWanted` (the routed apps) even when they are not running.
+func appsUsingSound(alsoWanted: [String]) -> [AppInfo] {
+    let processes = audioProcesses()
+    let own = Bundle.main.bundleIdentifier
+    let runningApps = NSWorkspace.shared.runningApplications.filter { $0.activationPolicy == .regular }
+    var result: [AppInfo] = runningApps.compactMap { app in
+        guard let id = app.bundleIdentifier, id != own, let name = app.localizedName else { return nil }
+        let owned = processes.filter { belongs($0, to: id, appPIDs: [app.processIdentifier]) }
+        guard alsoWanted.contains(id) || !owned.isEmpty else { return nil }
+        return AppInfo(bundleId: id, name: name, running: true, playing: owned.contains(where: isPlaying),
+                       usingMic: owned.contains(where: isUsingMic), category: category(ofAppAt: app.bundleURL),
+                       icon: iconPNG(app.icon))
+    }
+    for id in alsoWanted where !result.contains(where: { $0.bundleId == id }) {
+        if let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: id),
+           let info = appInfo(at: url, running: false) {
+            result.append(info)
+        }
+    }
+    return result.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+}
+
+/// The device an app is playing to, and the stereo pair it lands on there (1-based).
+/// An app playing "stereo" into System (GoXLR) is really writing channels 1-2 of ten.
+func playbackTarget(of processes: [AudioObjectID]) -> (uid: String, left: Int, right: Int)? {
+    for process in processes {
+        guard let device = objectList(process, kAudioProcessPropertyDevices, kAudioObjectPropertyScopeOutput).first,
+              let uid = stringProperty(device, kAudioDevicePropertyDeviceUID) else { continue }
+        var pair: [UInt32] = [1, 2]
+        var size = UInt32(MemoryLayout<UInt32>.size * 2)
+        var addr = address(kAudioDevicePropertyPreferredChannelsForStereo, kAudioObjectPropertyScopeOutput)
+        AudioObjectGetPropertyData(device, &addr, 0, nil, &size, &pair)
+        return (uid, Int(pair[0]), Int(pair[1]))
+    }
+    return nil
+}
+
+// MARK: - Diagnostics
+
+/// Touch this file, change a route, and the engine measures itself for a few
+/// seconds: counters, buffer layout, a capture of what the tap delivered, and what
+/// the GoXLR sent back on that channel. Written to /tmp/goxlr-*-<bundle id>.*
+let debugFlag = "/tmp/goxlr-route-debug"
+let debugSeconds = 5
+let debugRate = 48000
+
+final class Probe {
+    // [0] callbacks  [1] tap frames  [2] output frames  [3] callbacks where they differ
+    // [4] input buffer count  [5] tap channels  [6] callbacks with an all-zero tap  [7] captured frames
+    // [8...] channels and bytes of the first eight input buffers, [24...] of the first four output buffers
+    let counters = UnsafeMutablePointer<Int64>.allocate(capacity: 40)
+    let capacity = debugSeconds * debugRate
+    let capture: UnsafeMutablePointer<Float>
+    /// What the GoXLR reports back on the routed channel, for measuring the delay.
+    let loopback: UnsafeMutablePointer<Float>
+
+    init() {
+        counters.initialize(repeating: 0, count: 40)
+        capture = .allocate(capacity: capacity * 2)
+        capture.initialize(repeating: 0, count: capacity * 2)
+        loopback = .allocate(capacity: capacity)
+        loopback.initialize(repeating: 0, count: capacity)
+    }
+
+    func report(_ rule: Rule, tapFormat: String, streams: Int, source: String) {
+        let c = counters
+        var lines = [
+            "rule \(rule.bundleId) -> \(rule.left)-\(rule.right)",
+            "tap format: \(tapFormat)",
+            "source: \(source)",
+            "goxlr input streams counted: \(streams)",
+            "callbacks \(c[0])  tap frames \(c[1])  output frames \(c[2])  size mismatches \(c[3])",
+            "input buffers \(c[4])  tap channels \(c[5])  all-zero tap callbacks \(c[6])  captured frames \(c[7])",
+        ]
+        for i in 0..<8 where c[8 + i * 2] > 0 { lines.append("  in[\(i)]  channels \(c[8 + i * 2])  bytes \(c[9 + i * 2])") }
+        for i in 0..<4 where c[24 + i * 2] > 0 { lines.append("  out[\(i)] channels \(c[24 + i * 2])  bytes \(c[25 + i * 2])") }
+        try? lines.joined(separator: "\n").write(toFile: "/tmp/goxlr-route-stats-\(rule.bundleId).txt", atomically: true, encoding: .utf8)
+        let data = Data(bytes: capture, count: Int(c[7]) * 2 * MemoryLayout<Float>.size)
+        try? data.write(to: URL(fileURLWithPath: "/tmp/goxlr-tap-\(rule.bundleId).f32"))
+        let back = Data(bytes: loopback, count: Int(c[7]) * MemoryLayout<Float>.size)
+        try? back.write(to: URL(fileURLWithPath: "/tmp/goxlr-loopback-\(rule.bundleId).f32"))
+    }
+}
+
+// MARK: - One routed app
+
+struct Rule: Codable, Equatable {
+    let bundleId: String
+    /// 1-based channel numbers on the GoXLR, as its own channel names count them.
+    let left: Int
+    let right: Int
+}
+
+struct RouteError: Error {
+    let message: String
+}
+
+final class Route {
+    let rule: Rule
+    let processes: [AudioObjectID]
+    private var tap = AudioObjectID(kAudioObjectUnknown)
+    private var aggregate = AudioObjectID(kAudioObjectUnknown)
+    private var ioProc: AudioDeviceIOProcID?
+    /// The device the app was playing to when the tap was made. If it moves, the route is rebuilt.
+    let sourceUID: String?
+    /// Loudest sample since the meter last looked. Written by the audio thread, read and
+    /// cleared by the main thread; a torn read only costs one wrong frame of a level bar.
+    private let peak = UnsafeMutablePointer<Float>.allocate(capacity: 1)
+    private var deviceListeners: [(AudioObjectID, AudioObjectPropertyListenerBlock)] = []
+    private let probe: Probe? = FileManager.default.fileExists(atPath: debugFlag) ? Probe() : nil
+
+    init(rule: Rule, processes: [AudioObjectID], goxlrUID: String, onSourceMoved: @escaping () -> Void) throws {
+        self.rule = rule
+        self.processes = processes
+        peak.initialize(to: 0)
+
+        // Not a stereo mixdown: macOS scales that by the device's channel count, and
+        // into a ten-channel device that measured 20 dB too quiet. Tapping the device
+        // stream gives the samples untouched, and we pick the app's two channels out.
+        let target = playbackTarget(of: processes)
+        sourceUID = target?.uid
+        let description = target.map { CATapDescription(processes: processes, deviceUID: $0.uid, stream: 0) }
+            ?? CATapDescription(stereoMixdownOfProcesses: processes)
+        let sourceLeft = (target?.left ?? 1) - 1, sourceRight = (target?.right ?? 2) - 1
+        description.name = "GoXLR Split: \(rule.bundleId)"
+        description.uuid = UUID()
+        description.isPrivate = true
+        // The app goes silent on its own output for as long as we are reading the tap.
+        description.muteBehavior = .mutedWhenTapped
+        var status = AudioHardwareCreateProcessTap(description, &tap)
+        guard status == 0 else { throw RouteError(message: "macOS refused the tap (error \(status))") }
+
+        // The GoXLR is the clock and the output; the tap is the only input we read.
+        let aggregateDescription: [String: Any] = [
+            kAudioAggregateDeviceNameKey: "GoXLR Split route",
+            kAudioAggregateDeviceUIDKey: "\(ourPrefix)route::\(UUID().uuidString)",
+            kAudioAggregateDeviceIsPrivateKey: true,
+            kAudioAggregateDeviceIsStackedKey: false,
+            kAudioAggregateDeviceMainSubDeviceKey: goxlrUID,
+            kAudioAggregateDeviceSubDeviceListKey: [[kAudioSubDeviceUIDKey: goxlrUID]],
+            kAudioAggregateDeviceTapAutoStartKey: true,
+            kAudioAggregateDeviceTapListKey: [[
+                kAudioSubTapUIDKey: description.uuid.uuidString,
+                kAudioSubTapDriftCompensationKey: true,
+            ]],
+        ]
+        status = AudioHardwareCreateAggregateDevice(aggregateDescription as CFDictionary, &aggregate)
+        guard status == 0 else {
+            stop()
+            throw RouteError(message: "macOS refused the routing device (error \(status))")
+        }
+
+        // The GoXLR's own input streams come first in the input list; the tap's come after.
+        let goxlrInputStreams = deviceID(forUID: goxlrUID)
+            .map { objectList($0, kAudioDevicePropertyStreams, kAudioObjectPropertyScopeInput).count } ?? 0
+        let left = rule.left - 1, right = rule.right - 1
+        let counters = probe?.counters, capture = probe?.capture, capacity = probe?.capacity ?? 0
+        let loopback = probe?.loopback
+        // The GoXLR sends back what arrives on each output: System on inputs 9-10, then Game, Chat, Music, Sample.
+        let loopbackChannel = 8 + left
+        let peak = self.peak
+
+        status = AudioDeviceCreateIOProcIDWithBlock(&ioProc, aggregate, nil) { _, inputData, _, outputData, _ in
+            // Real-time thread: no allocation, no locks, no Swift arrays.
+            let output = UnsafeMutableAudioBufferListPointer(outputData)
+            for buffer in output {
+                if let data = buffer.mData { memset(data, 0, Int(buffer.mDataByteSize)) }
+            }
+            let input = UnsafeMutableAudioBufferListPointer(UnsafeMutablePointer(mutating: inputData))
+            guard input.count > goxlrInputStreams else { return }
+
+            let first = input[goxlrInputStreams]
+            guard let firstData = first.mData?.assumingMemoryBound(to: Float.self) else { return }
+            let tapChannels = max(Int(first.mNumberChannels), 1)
+            let frames = Int(first.mDataByteSize) / (MemoryLayout<Float>.size * tapChannels)
+
+            if let counters, let capture {
+                counters[0] += 1
+                counters[1] += Int64(frames)
+                counters[4] = Int64(input.count)
+                counters[5] = Int64(tapChannels)
+                for i in 0..<min(input.count, 8) {
+                    counters[8 + i * 2] = Int64(input[i].mNumberChannels)
+                    counters[9 + i * 2] = Int64(input[i].mDataByteSize)
+                }
+                for i in 0..<min(output.count, 4) {
+                    counters[24 + i * 2] = Int64(output[i].mNumberChannels)
+                    counters[25 + i * 2] = Int64(output[i].mDataByteSize)
+                }
+                if output.count > 0, output[0].mNumberChannels > 0 {
+                    let outFrames = Int(output[0].mDataByteSize) / (MemoryLayout<Float>.size * Int(output[0].mNumberChannels))
+                    counters[2] += Int64(outFrames)
+                    if outFrames != frames { counters[3] += 1 }
+                }
+                var silent = true
+                let start = Int(counters[7])
+                if let loopback, goxlrInputStreams > 0, let device = input[0].mData?.assumingMemoryBound(to: Float.self) {
+                    let deviceChannels = Int(input[0].mNumberChannels)
+                    if loopbackChannel < deviceChannels {
+                        for frame in 0..<frames where start + frame < capacity {
+                            loopback[start + frame] = device[frame * deviceChannels + loopbackChannel]
+                        }
+                    }
+                }
+                for frame in 0..<frames {
+                    let l = firstData[frame * tapChannels + min(sourceLeft, tapChannels - 1)]
+                    let r = firstData[frame * tapChannels + min(sourceRight, tapChannels - 1)]
+                    if l != 0 || r != 0 { silent = false }
+                    if start + frame < capacity {
+                        capture[(start + frame) * 2] = l
+                        capture[(start + frame) * 2 + 1] = r
+                    }
+                }
+                counters[7] = Int64(min(start + frames, capacity))
+                if silent { counters[6] += 1 }
+            }
+
+            // Interleaved stereo in one buffer, or left and right in two.
+            let leftOffset = min(sourceLeft, tapChannels - 1)
+            var rightData = firstData, rightStride = tapChannels, rightOffset = min(sourceRight, tapChannels - 1)
+            if tapChannels == 1, input.count > goxlrInputStreams + 1,
+               let second = input[goxlrInputStreams + 1].mData?.assumingMemoryBound(to: Float.self) {
+                rightData = second
+                rightStride = 1
+                rightOffset = 0
+            }
+
+            var loudest = peak.pointee
+            for frame in 0..<frames {
+                loudest = max(loudest, abs(firstData[frame * tapChannels + leftOffset]),
+                              abs(rightData[frame * rightStride + rightOffset]))
+            }
+            peak.pointee = loudest
+
+            var firstChannel = 0
+            for buffer in output {
+                let channels = Int(buffer.mNumberChannels)
+                defer { firstChannel += channels }
+                guard channels > 0, let out = buffer.mData?.assumingMemoryBound(to: Float.self) else { continue }
+                let count = min(frames, Int(buffer.mDataByteSize) / (MemoryLayout<Float>.size * channels))
+                if left >= firstChannel, left < firstChannel + channels {
+                    let target = left - firstChannel
+                    for frame in 0..<count { out[frame * channels + target] = firstData[frame * tapChannels + leftOffset] }
+                }
+                if right >= firstChannel, right < firstChannel + channels {
+                    let target = right - firstChannel
+                    for frame in 0..<count { out[frame * channels + target] = rightData[frame * rightStride + rightOffset] }
+                }
+            }
+        }
+        guard status == 0, ioProc != nil else {
+            stop()
+            throw RouteError(message: "macOS refused the audio callback (error \(status))")
+        }
+        status = AudioDeviceStart(aggregate, ioProc)
+        guard status == 0 else {
+            stop()
+            throw RouteError(message: "The route would not start (error \(status))")
+        }
+
+        // An app can be pointed at another output while it runs. Its tap reads one device, so it must follow.
+        for process in processes {
+            var addr = address(kAudioProcessPropertyDevices)
+            let block: AudioObjectPropertyListenerBlock = { _, _ in onSourceMoved() }
+            if AudioObjectAddPropertyListenerBlock(process, &addr, DispatchQueue.main, block) == 0 {
+                deviceListeners.append((process, block))
+            }
+        }
+
+        if let probe {
+            var format = AudioStreamBasicDescription()
+            var size = UInt32(MemoryLayout<AudioStreamBasicDescription>.size)
+            var addr = address(kAudioTapPropertyFormat)
+            AudioObjectGetPropertyData(tap, &addr, 0, nil, &size, &format)
+            let text = "\(format.mSampleRate) Hz, \(format.mChannelsPerFrame) ch, \(format.mBitsPerChannel) bit, flags \(format.mFormatFlags), bytes/frame \(format.mBytesPerFrame)"
+            DispatchQueue.main.asyncAfter(deadline: .now() + .seconds(debugSeconds + 1)) {
+                let source = target.map { "\($0.uid) channels \($0.left)-\($0.right)" } ?? "stereo mixdown (no device found)"
+                probe.report(rule, tapFormat: text, streams: goxlrInputStreams, source: source)
+            }
+        }
+    }
+
+    /// The loudest sample since the last call, 0...1.
+    func takePeak() -> Float {
+        let value = peak.pointee
+        peak.pointee = 0
+        return value
+    }
+
+    func stop() {
+        for (process, block) in deviceListeners {
+            var addr = address(kAudioProcessPropertyDevices)
+            AudioObjectRemovePropertyListenerBlock(process, &addr, DispatchQueue.main, block)
+        }
+        deviceListeners.removeAll()
+        if aggregate != kAudioObjectUnknown {
+            if let ioProc {
+                AudioDeviceStop(aggregate, ioProc)
+                AudioDeviceDestroyIOProcID(aggregate, ioProc)
+            }
+            AudioHardwareDestroyAggregateDevice(aggregate)
+            aggregate = AudioObjectID(kAudioObjectUnknown)
+        }
+        if tap != kAudioObjectUnknown {
+            AudioHardwareDestroyProcessTap(tap)
+            tap = AudioObjectID(kAudioObjectUnknown)
+        }
+        ioProc = nil
+    }
+}
+
+// MARK: - The engine
+
+/// A line from the app. Either field may be absent.
+struct Message: Codable {
+    let rules: [Rule]?
+    /// True while the window is open. Levels are only measured out loud when someone is looking.
+    let meters: Bool?
+}
+
+struct Level: Codable {
+    let bundleId: String
+    /// Peak since the last report, 0...1.
+    let level: Float
+}
+
+struct LevelsMessage: Codable {
+    let levels: [Level]
+}
+
+let meterInterval = 1.0 / 30
+
+struct RuleState: Codable {
+    let bundleId: String
+    /// True while the app's sound is being caught and replayed.
+    let active: Bool
+    /// Why it is not active, when that is a fault and not just "the app is not running".
+    let error: String?
+}
+
+struct StateMessage: Codable {
+    let rules: [RuleState]
+}
+
+final class Engine {
+    private var rules: [Rule] = []
+    private var routes: [String: Route] = [:]
+    private var errors: [String: String] = [:]
+    private var pending: DispatchWorkItem?
+    private var meter: DispatchSourceTimer?
+
+    func set(rules: [Rule]) {
+        self.rules = rules
+        reconcile()
+    }
+
+    func set(meters: Bool) {
+        meter?.cancel()
+        meter = nil
+        guard meters else { return }
+        let timer = DispatchSource.makeTimerSource(queue: .main)
+        timer.schedule(deadline: .now() + meterInterval, repeating: meterInterval)
+        timer.setEventHandler { [weak self] in
+            guard let self, !self.routes.isEmpty else { return }
+            emit(LevelsMessage(levels: self.routes.map { Level(bundleId: $0.key, level: $0.value.takePeak()) }))
+        }
+        timer.resume()
+        meter = timer
+    }
+
+    /// Process and device changes arrive in bursts; look once they settle.
+    func reconcileSoon() {
+        pending?.cancel()
+        let work = DispatchWorkItem { [weak self] in self?.reconcile() }
+        pending = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5, execute: work)
+    }
+
+    func stopAll() {
+        routes.values.forEach { $0.stop() }
+        routes.removeAll()
+    }
+
+    private func reconcile() {
+        let goxlr = goxlrUID()
+        let processes = audioProcesses()
+        errors.removeAll()
+
+        for (bundleID, route) in routes where !rules.contains(route.rule) || goxlr == nil {
+            route.stop()
+            routes[bundleID] = nil
+        }
+        guard let goxlr else {
+            rules.forEach { errors[$0.bundleId] = "The GoXLR is not connected." }
+            report()
+            return
+        }
+
+        for rule in rules {
+            let appPIDs = pids(ofApp: rule.bundleId)
+            let wanted = processes.filter { belongs($0, to: rule.bundleId, appPIDs: appPIDs) }.map(\.object).sorted()
+            if let route = routes[rule.bundleId] {
+                if route.processes == wanted, route.sourceUID == playbackTarget(of: wanted)?.uid { continue }
+                // A helper process came or went, or the app moved to another output.
+                // The tap names its processes and its device, so it is rebuilt.
+                route.stop()
+                routes[rule.bundleId] = nil
+            }
+            if wanted.isEmpty { continue }
+            do {
+                routes[rule.bundleId] = try Route(rule: rule, processes: wanted, goxlrUID: goxlr) { [weak self] in
+                    self?.reconcileSoon()
+                }
+            } catch let error as RouteError {
+                errors[rule.bundleId] = error.message
+            } catch {
+                errors[rule.bundleId] = "\(error)"
+            }
+        }
+        report()
+    }
+
+    private func report() {
+        let states = rules.map {
+            RuleState(bundleId: $0.bundleId, active: routes[$0.bundleId] != nil, error: errors[$0.bundleId])
+        }
+        emit(StateMessage(rules: states))
+    }
+}
+
+func emit<T: Encodable>(_ value: T) {
+    guard let data = try? JSONEncoder().encode(value), let line = String(data: data, encoding: .utf8) else { return }
+    print(line)
+    fflush(stdout)
+}
+
+func listen(_ selector: AudioObjectPropertySelector, _ handler: @escaping () -> Void) {
+    var addr = address(selector)
+    AudioObjectAddPropertyListenerBlock(systemObject, &addr, DispatchQueue.main) { _, _ in handler() }
+}
+
+func run() -> Never {
+    let engine = Engine()
+    listen(kAudioHardwarePropertyProcessObjectList) { engine.reconcileSoon() }
+    listen(kAudioHardwarePropertyDevices) { engine.reconcileSoon() }
+    listen(kAudioHardwarePropertyDefaultOutputDevice) { engine.reconcileSoon() }
+
+    // Leave cleanly when asked, so no app is left muted for even a moment.
+    signal(SIGTERM, SIG_IGN)
+    let terminate = DispatchSource.makeSignalSource(signal: SIGTERM, queue: .main)
+    terminate.setEventHandler {
+        engine.stopAll()
+        exit(0)
+    }
+    terminate.resume()
+
+    Thread.detachNewThread {
+        while let line = readLine() {
+            guard let data = line.data(using: .utf8),
+                  let message = try? JSONDecoder().decode(Message.self, from: data) else { continue }
+            DispatchQueue.main.async {
+                if let rules = message.rules { engine.set(rules: rules) }
+                if let meters = message.meters { engine.set(meters: meters) }
+            }
+        }
+        // stdin closed: the app that started us is gone.
+        DispatchQueue.main.async {
+            engine.stopAll()
+            exit(0)
+        }
+    }
+    dispatchMain()
+}
+
+switch CommandLine.arguments.dropFirst().first {
+case "apps": emit(appsUsingSound(alsoWanted: Array(CommandLine.arguments.dropFirst(2))))
+case "info":
+    guard let path = CommandLine.arguments.dropFirst(2).first,
+          let info = appInfo(at: URL(fileURLWithPath: path), running: false) else { exit(1) }
+    emit(info)
+case "run": run()
+default:
+    FileHandle.standardError.write(Data("usage: goxlr-route apps [bundle id ...] | info <path> | run\n".utf8))
+    exit(2)
+}
