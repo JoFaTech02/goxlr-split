@@ -1,0 +1,397 @@
+//! Per-app routing. The audio work is done by `goxlr-route`, a small Swift
+//! program bundled next to this one: the tap API it needs is Objective-C.
+//! It only runs while at least one app is routed, and it exits by itself when
+//! its stdin closes, so it cannot outlive this app.
+
+use std::io::{BufRead, BufReader, Write};
+use std::path::PathBuf;
+use std::process::{Child, ChildStdin, Command, Stdio};
+use std::sync::{Arc, Mutex};
+
+use serde::{Deserialize, Serialize};
+
+use crate::coreaudio::Direction;
+use crate::settings::Route;
+use crate::split::SPECS;
+
+const ENGINE_NAME: &str = "goxlr-route";
+
+/// An app as the engine reports it: one that uses sound, or one asked about by ID or path.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AudioApp {
+    pub bundle_id: String,
+    pub name: String,
+    #[serde(default)]
+    pub running: bool,
+    /// True while it is sending sound to a device right now.
+    #[serde(default)]
+    pub playing: bool,
+    /// True while it has a microphone open.
+    #[serde(default)]
+    pub using_mic: bool,
+    /// Its LSApplicationCategoryType, when it declares one.
+    #[serde(default)]
+    pub category: Option<String>,
+    /// The app's own icon as a base64 PNG.
+    #[serde(default)]
+    pub icon: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Rule {
+    pub bundle_id: String,
+    pub left: u32,
+    pub right: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RuleState {
+    pub bundle_id: String,
+    pub active: bool,
+    pub error: Option<String>,
+}
+
+/// How loud one routed app is right now, 0 to 1.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Level {
+    pub bundle_id: String,
+    pub level: f32,
+}
+
+#[derive(Serialize)]
+struct RulesMessage<'a> {
+    rules: &'a [Rule],
+}
+
+#[derive(Serialize)]
+struct MetersMessage {
+    meters: bool,
+}
+
+/// A line from the engine is one or the other.
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum EngineMessage {
+    State { rules: Vec<RuleState> },
+    Levels { levels: Vec<Level> },
+}
+
+pub enum Report {
+    State(Vec<RuleState>),
+    Levels(Vec<Level>),
+}
+
+#[derive(Debug, thiserror::Error)]
+pub enum RouterError {
+    #[error("Could not start the audio engine at {path}: {source}")]
+    Start {
+        path: String,
+        source: std::io::Error,
+    },
+    #[error("The audio engine stopped answering: {0}")]
+    Send(std::io::Error),
+}
+
+/// Routes that name a real output other than System. System is where sound
+/// goes anyway, so it needs no rule and costs nothing.
+pub fn rules_from(routes: &[Route]) -> Vec<Rule> {
+    routes
+        .iter()
+        .filter_map(|route| {
+            let spec = SPECS.iter().find(|spec| {
+                spec.direction == Direction::Output
+                    && spec.label == route.channel
+                    && spec.label != crate::split::DEFAULT_OUTPUT_LABEL
+            })?;
+            Some(Rule {
+                bundle_id: route.bundle_id.clone(),
+                left: spec.pair.0,
+                right: spec.pair.1,
+            })
+        })
+        .collect()
+}
+
+pub fn parse_report(line: &str) -> Option<Report> {
+    match serde_json::from_str::<EngineMessage>(line).ok()? {
+        EngineMessage::State { rules } => Some(Report::State(rules)),
+        EngineMessage::Levels { levels } => Some(Report::Levels(levels)),
+    }
+}
+
+struct Engine {
+    child: Child,
+    stdin: ChildStdin,
+}
+
+pub struct Router {
+    engine_path: PathBuf,
+    engine: Mutex<Option<Engine>>,
+    states: Arc<Mutex<Vec<RuleState>>>,
+    /// Whether anyone is looking. Remembered so an engine started later is told too.
+    meters: Mutex<bool>,
+}
+
+impl Router {
+    /// The engine is bundled beside this executable.
+    pub fn beside_current_exe() -> Self {
+        let engine_path = std::env::current_exe()
+            .ok()
+            .and_then(|exe| exe.parent().map(|dir| dir.join(ENGINE_NAME)))
+            .unwrap_or_else(|| PathBuf::from(ENGINE_NAME));
+        Self::at(engine_path)
+    }
+
+    /// For an engine somewhere else, which is how the tests reach the real one.
+    pub fn at(engine_path: PathBuf) -> Self {
+        Self {
+            engine_path,
+            engine: Mutex::new(None),
+            states: Arc::new(Mutex::new(Vec::new())),
+            meters: Mutex::new(false),
+        }
+    }
+
+    /// Levels are only reported while the window is open.
+    pub fn set_meters(&self, meters: bool) {
+        if let Ok(mut wanted) = self.meters.lock() {
+            *wanted = meters;
+        }
+        if let Ok(mut engine) = self.engine.lock() {
+            if let Some(running) = engine.as_mut() {
+                let _ = Self::send(&mut running.stdin, &MetersMessage { meters });
+            }
+        }
+    }
+
+    fn send(stdin: &mut ChildStdin, message: &impl Serialize) -> std::io::Result<()> {
+        let mut line = serde_json::to_string(message).unwrap_or_default();
+        line.push('\n');
+        stdin.write_all(line.as_bytes())?;
+        stdin.flush()
+    }
+
+    pub fn states(&self) -> Vec<RuleState> {
+        self.states.lock().map(|s| s.clone()).unwrap_or_default()
+    }
+
+    /// Asks a short-lived engine which running apps use sound. `wanted` are
+    /// bundle IDs to include whether or not they are running: the routed apps.
+    pub fn list_apps(&self, wanted: &[String]) -> Vec<AudioApp> {
+        Command::new(&self.engine_path)
+            .arg("apps")
+            .args(wanted)
+            .output()
+            .ok()
+            .and_then(|output| serde_json::from_slice(&output.stdout).ok())
+            .unwrap_or_default()
+    }
+
+    /// Describes the app bundle at `path`, or None when it is not an app.
+    pub fn app_at(&self, path: &std::path::Path) -> Option<AudioApp> {
+        let output = Command::new(&self.engine_path)
+            .arg("info")
+            .arg(path)
+            .output()
+            .ok()?;
+        serde_json::from_slice(&output.stdout).ok()
+    }
+
+    /// Makes the running engine match `rules`: started when there are some,
+    /// stopped when there are none. `on_state` runs whenever the engine reports.
+    pub fn sync(
+        &self,
+        rules: &[Rule],
+        on_report: impl Fn(Option<Vec<Level>>) + Send + 'static,
+    ) -> Result<(), RouterError> {
+        let Ok(mut engine) = self.engine.lock() else {
+            return Ok(());
+        };
+        if rules.is_empty() {
+            Self::shut_down(engine.take());
+            if let Ok(mut states) = self.states.lock() {
+                states.clear();
+            }
+            return Ok(());
+        }
+
+        let exited = engine
+            .as_mut()
+            .is_some_and(|e| !matches!(e.child.try_wait(), Ok(None)));
+        if exited {
+            Self::shut_down(engine.take());
+        }
+        let fresh = engine.is_none();
+        if fresh {
+            *engine = Some(self.start(on_report)?);
+        }
+        if let Some(running) = engine.as_mut() {
+            Self::send(&mut running.stdin, &RulesMessage { rules }).map_err(RouterError::Send)?;
+            let meters = self.meters.lock().map(|m| *m).unwrap_or(false);
+            if fresh && meters {
+                Self::send(&mut running.stdin, &MetersMessage { meters })
+                    .map_err(RouterError::Send)?;
+            }
+        }
+        Ok(())
+    }
+
+    pub fn stop(&self) {
+        if let Ok(mut engine) = self.engine.lock() {
+            Self::shut_down(engine.take());
+        }
+    }
+
+    /// `on_report` gets the levels for a meter line, and None when the state changed.
+    fn start(
+        &self,
+        on_report: impl Fn(Option<Vec<Level>>) + Send + 'static,
+    ) -> Result<Engine, RouterError> {
+        let mut child = Command::new(&self.engine_path)
+            .arg("run")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .spawn()
+            .map_err(|source| RouterError::Start {
+                path: self.engine_path.display().to_string(),
+                source,
+            })?;
+        let (Some(stdin), Some(stdout)) = (child.stdin.take(), child.stdout.take()) else {
+            let _ = child.kill();
+            return Err(RouterError::Send(std::io::Error::other(
+                "no pipe to the engine",
+            )));
+        };
+
+        let states = Arc::clone(&self.states);
+        std::thread::spawn(move || {
+            for line in BufReader::new(stdout).lines().map_while(Result::ok) {
+                match parse_report(&line) {
+                    Some(Report::State(reported)) => {
+                        if let Ok(mut states) = states.lock() {
+                            *states = reported;
+                        }
+                        on_report(None);
+                    }
+                    Some(Report::Levels(levels)) => on_report(Some(levels)),
+                    None => {}
+                }
+            }
+        });
+        Ok(Engine { child, stdin })
+    }
+
+    /// Closing stdin is the engine's cue to un-mute every app and exit.
+    fn shut_down(engine: Option<Engine>) {
+        if let Some(Engine { mut child, stdin }) = engine {
+            drop(stdin);
+            std::thread::spawn(move || {
+                let _ = child.wait();
+            });
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn route(bundle_id: &str, channel: &str) -> Route {
+        Route {
+            bundle_id: bundle_id.into(),
+            name: bundle_id.into(),
+            channel: channel.into(),
+        }
+    }
+
+    #[test]
+    fn a_route_becomes_the_channel_pair_of_its_output() {
+        let rules = rules_from(&[
+            route("com.spotify.client", "Music"),
+            route("com.hnc.Discord", "Chat"),
+        ]);
+        assert_eq!(
+            rules,
+            [
+                Rule {
+                    bundle_id: "com.spotify.client".into(),
+                    left: 7,
+                    right: 8
+                },
+                Rule {
+                    bundle_id: "com.hnc.Discord".into(),
+                    left: 5,
+                    right: 6
+                },
+            ]
+        );
+    }
+
+    #[test]
+    fn system_inputs_and_unknown_names_need_no_rule() {
+        let routes = [
+            route("a", "System"),
+            route("b", "Chat Mic"),
+            route("c", "Nonsense"),
+        ];
+        assert!(rules_from(&routes).is_empty());
+    }
+
+    #[test]
+    fn reads_the_engines_state_line() {
+        let line = r#"{"rules":[{"bundleId":"com.spotify.client","active":true},{"bundleId":"x","active":false,"error":"The GoXLR is not connected."}]}"#;
+        let Some(Report::State(states)) = parse_report(line) else {
+            panic!("not read as state");
+        };
+        assert!(states[0].active);
+        assert_eq!(states[0].error, None);
+        assert_eq!(
+            states[1].error.as_deref(),
+            Some("The GoXLR is not connected.")
+        );
+    }
+
+    #[test]
+    fn reads_an_app_with_and_without_the_optional_fields() {
+        let full: AudioApp = serde_json::from_str(
+            r#"{"bundleId":"com.hnc.Discord","name":"Discord","running":false,"icon":"aGk="}"#,
+        )
+        .unwrap();
+        assert_eq!(full.icon.as_deref(), Some("aGk="));
+        let bare: AudioApp = serde_json::from_str(r#"{"bundleId":"x","name":"X"}"#).unwrap();
+        assert!(!bare.running);
+        assert_eq!(bare.icon, None);
+    }
+
+    #[test]
+    fn reads_the_engines_meter_line() {
+        let line = r#"{"levels":[{"bundleId":"com.spotify.client","level":0.42}]}"#;
+        let Some(Report::Levels(levels)) = parse_report(line) else {
+            panic!("not read as levels");
+        };
+        assert_eq!(levels[0].bundle_id, "com.spotify.client");
+        assert!((levels[0].level - 0.42).abs() < f32::EPSILON);
+    }
+
+    #[test]
+    fn ignores_lines_that_are_neither() {
+        assert!(parse_report("warning: something from a framework").is_none());
+    }
+
+    #[test]
+    fn rules_are_sent_in_the_shape_the_engine_reads() {
+        let rules = [Rule {
+            bundle_id: "com.spotify.client".into(),
+            left: 7,
+            right: 8,
+        }];
+        assert_eq!(
+            serde_json::to_string(&RulesMessage { rules: &rules }).unwrap(),
+            r#"{"rules":[{"bundleId":"com.spotify.client","left":7,"right":8}]}"#
+        );
+    }
+}
