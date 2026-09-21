@@ -15,6 +15,10 @@ const GAME: &str = "Game";
 
 const CATEGORY_PREFIX: &str = "public.app-category.";
 
+/// Apps that play on the GoXLR by themselves. Moving them would move sound that is already
+/// in the right place: the GoXLR Utility plays samples on the Sample channel.
+const NEVER: [&str; 1] = ["com.github.goxlr-on-linux.goxlr-utility"];
+
 /// Apps whose own category would send them to the wrong place, or that declare none.
 const KNOWN: [(&str, &str); 6] = [
     ("com.microsoft.teams2", CHAT),
@@ -42,6 +46,9 @@ pub struct Suggestion {
 }
 
 pub fn suggest(bundle_id: &str, category: Option<&str>, using_mic: bool) -> Option<Suggestion> {
+    if NEVER.contains(&bundle_id) {
+        return None;
+    }
     if using_mic {
         return Some(Suggestion {
             channel: CHAT,
@@ -138,6 +145,15 @@ mod tests {
         )
         .unwrap();
         assert_eq!(found.channel, "Chat");
+    }
+
+    #[test]
+    fn the_goxlr_utility_is_never_suggested_even_with_the_mic_open() {
+        // It has the mic open to record samples, and it plays them on the Sample channel itself.
+        assert_eq!(
+            channel("com.github.goxlr-on-linux.goxlr-utility", None, true),
+            None
+        );
     }
 
     #[test]
