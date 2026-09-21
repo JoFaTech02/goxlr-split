@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 44 44" width="44" height="44">
+  <!-- GoXLR Split menu bar icon, at 2x (22 points). Black on clear: macOS uses it as a template and tints it.
+       The glyph fills 18 of the 22 points, the usual size for a menu bar icon. -->
+  <g fill="#000000">
+    <rect x="5.7" y="4" width="2.6" height="36" rx="1.3" opacity="0.5"/>
+    <rect x="15.7" y="4" width="2.6" height="36" rx="1.3" opacity="0.5"/>
+    <rect x="25.7" y="4" width="2.6" height="36" rx="1.3" opacity="0.5"/>
+    <rect x="35.7" y="4" width="2.6" height="36" rx="1.3" opacity="0.5"/>
+    <rect x="2.2" y="26.6" width="9.6" height="6.6" rx="2.2"/>
+    <rect x="12.2" y="12.2" width="9.6" height="6.6" rx="2.2"/>
+    <rect x="22.2" y="20.9" width="9.6" height="6.6" rx="2.2"/>
+    <rect x="32.2" y="6.5" width="9.6" height="6.6" rx="2.2"/>
+  </g>
+</svg>
