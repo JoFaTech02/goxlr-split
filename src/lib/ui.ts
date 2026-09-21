@@ -86,11 +86,6 @@ export const appChip =
 /** Behind a dialog. */
 export const scrim = 'absolute inset-0 z-20 grid place-items-center overflow-y-auto bg-black/25 p-4'
 export const dialog = 'flex w-full max-w-md flex-col gap-4 rounded-dialog bg-solid p-5 shadow-float'
-/** A pickable tile: an app, or a fader. The chosen one gets the accent. */
-export const tile =
-  'flex min-w-0 flex-col items-center gap-1.5 rounded-control border border-transparent px-1.5 py-2.5 text-center transition-colors hover:bg-raised disabled:opacity-40'
-export const tileOn = 'border-accent/60 bg-accent/10 hover:bg-accent/10'
-export const stepLabel = 'text-caption font-medium text-ink-muted'
 export const btnIcon =
   'grid size-7 shrink-0 place-items-center rounded-control text-ink-muted transition-colors hover:bg-raised hover:text-ink'
 
