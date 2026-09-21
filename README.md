@@ -40,20 +40,6 @@ GoXLR Split fills that gap. It is not a second mixer: faders, mutes, effects and
 
 ---
 
-## Tech stack
-
-| Layer | Tech |
-|---|---|
-| Desktop shell | Tauri 2 |
-| Backend | Rust: CoreAudio through a small FFI layer, `serde`, `thiserror` |
-| Audio engine | Swift: CoreAudio process taps and a private aggregate device |
-| UI | React 19, TypeScript (strict), Zustand |
-| Styling | Tailwind CSS 4 |
-| Icons | lucide-react |
-| Mixer state | The GoXLR Utility's local HTTP and websocket API |
-
----
-
 ## Getting started
 
 ### Prerequisites
@@ -118,38 +104,10 @@ python3 scripts/contrast.py
 
 ```
 goxlr-split/
-├── engine/
-│   └── main.swift            # audio engine: taps, routing, level meters
-├── scripts/
-│   ├── build-engine.sh       # compiles the engine for Tauri to bundle
-│   └── contrast.py           # WCAG contrast check of the colour tokens
-├── src/                      # the window
-│   ├── App.tsx
-│   ├── index.css             # design tokens, light and dark
-│   ├── components/
-│   │   ├── mixer/            # the board: strips, app chips, add-app sheet
-│   │   ├── devices/
-│   │   ├── settings/
-│   │   ├── layout/
-│   │   └── ui/
-│   ├── stores/               # Zustand: UI state, device data
-│   └── lib/
-│       ├── api.ts            # typed Tauri commands, mock outside Tauri
-│       ├── utilitySocket.ts  # live mixer state from the GoXLR Utility
-│       └── meters.ts         # level meters, drawn without React
-└── src-tauri/
-    ├── src/
-    │   ├── coreaudio.rs      # the only module that talks to CoreAudio
-    │   ├── split.rs          # which devices should exist, and repairs
-    │   ├── router.rs         # starts and feeds the audio engine
-    │   ├── utility.rs        # GoXLR Utility client
-    │   ├── suggest.rs        # where an app probably belongs
-    │   ├── show.rs           # the fader show
-    │   ├── settings.rs
-    │   ├── tray.rs           # menu bar item and window
-    │   └── commands/
-    └── tests/
-        └── this_mac.rs       # tests that need the real hardware
+├── engine/      # Swift audio engine: process taps, routing, level meters
+├── src/         # the window: React, TypeScript, Zustand
+├── src-tauri/   # Rust: CoreAudio, split devices, GoXLR Utility client, menu bar
+└── scripts/     # engine build, WCAG contrast check
 ```
 
 ---
