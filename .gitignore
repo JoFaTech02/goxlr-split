@@ -1,0 +1,9 @@
+.DS_Store
+*.log
+
+# Dependencies and build output
+node_modules/
+dist/
+
+# The audio engine is compiled from engine/ by scripts/build-engine.sh
+src-tauri/binaries/

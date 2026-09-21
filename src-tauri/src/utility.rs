@@ -1,0 +1,366 @@
+//! Talks to the GoXLR Utility, which serves the mixer's state as JSON on localhost
+//! and takes commands the same way. Used to show the user's own fader names, mutes
+//! and levels, to warn when the Stream Mix is not safe to hand to apps, and to run
+//! the fader show. The faders and the routing table themselves stay the Utility's job.
+//! When it is not running the window simply shows less.
+
+use std::io::{BufRead, BufReader, Read, Write};
+use std::net::{TcpStream, ToSocketAddrs};
+use std::time::Duration;
+
+use serde::Serialize;
+use serde_json::Value;
+
+const UTILITY_ADDRESS: &str = "localhost:14564";
+const REQUEST: &[u8] = b"GET /api/get-devices HTTP/1.0\r\nHost: localhost\r\n\r\n";
+const COMMAND_PATH: &str = "/api/command";
+const COMMAND_OK: &str = "\"Ok\"";
+const TIMEOUT: Duration = Duration::from_millis(400);
+const FULL_VOLUME: f64 = 255.0;
+
+/// One of the GoXLR's output channels, as the mixer currently has it set up.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MixerChannel {
+    /// System, Game, Chat, Music or Sample: the same names as the split outputs.
+    pub channel: String,
+    /// A, B, C or D when a physical fader controls this channel.
+    pub fader: Option<String>,
+    /// What the user wrote on that fader's display.
+    pub fader_name: Option<String>,
+    pub muted: bool,
+    /// 0 to 100.
+    pub volume: u8,
+}
+
+#[derive(Debug, thiserror::Error)]
+pub enum UtilityError {
+    #[error("The GoXLR Utility is not answering. Open it and try again.")]
+    NotRunning,
+    #[error("The GoXLR Utility said no: {0}")]
+    Refused(String),
+}
+
+/// A physical fader: what it controls now, and how it is lit.
+#[derive(Debug, Clone, PartialEq)]
+pub struct FaderState {
+    /// A, B, C or D.
+    pub letter: String,
+    pub channel: String,
+    /// 0 to 255, the Utility's own scale.
+    pub volume: u8,
+    pub colour_top: String,
+    pub colour_bottom: String,
+    /// Unmuted, MutedToX or MutedToAll.
+    pub mute_state: String,
+}
+
+/// The parts of the mixer's state this app changes, so they can be put back.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Desk {
+    pub serial: String,
+    /// The loaded profile's name, for reloading its lighting.
+    pub profile: String,
+    pub faders: Vec<FaderState>,
+    /// Which sources feed the Stream Mix, as (source, on).
+    pub stream_mix: Vec<(String, bool)>,
+}
+
+pub const MUTED_TO_ALL: &str = "MutedToAll";
+pub const UNMUTED: &str = "Unmuted";
+/// The routing table's name for the Stream Mix, which is input channels 1-2 on the Mac.
+pub const STREAM_MIX: &str = "BroadcastMix";
+/// What the Chat Mic carries. A Stream Mix limited to these is safe to hand to any app.
+const MIC_SOURCES: [&str; 2] = ["Microphone", "Samples"];
+/// What can be added to it from the window: the sound of the Mac's own channels.
+pub const FRIEND_SOURCES: [&str; 4] = ["Music", "Chat", "System", "Game"];
+
+impl Desk {
+    /// What the Stream Mix carries besides the mic. An app that ignores the channel
+    /// setting (Chrome does) reads the Stream Mix whatever input it was given, so
+    /// these are what a friend on a call would hear on top of the voice.
+    pub fn stream_mix_extras(&self) -> Vec<String> {
+        self.stream_mix
+            .iter()
+            .filter(|(source, on)| *on && !MIC_SOURCES.contains(&source.as_str()))
+            .map(|(source, _)| source.clone())
+            .collect()
+    }
+}
+
+pub fn mixer_channels(channels: &[&str]) -> Option<Vec<MixerChannel>> {
+    parse(&fetch()?, channels)
+}
+
+pub fn desk() -> Result<Desk, UtilityError> {
+    fetch()
+        .and_then(|body| parse_desk(&body))
+        .ok_or(UtilityError::NotRunning)
+}
+
+/// One connection kept open for a burst of commands. Opening a fresh one each
+/// time costs about a third more, which a show at a dozen frames a second feels.
+pub struct Connection {
+    stream: BufReader<TcpStream>,
+    serial: String,
+}
+
+impl Connection {
+    pub fn open(serial: &str) -> Result<Self, UtilityError> {
+        Ok(Self {
+            stream: BufReader::new(connect().ok_or(UtilityError::NotRunning)?),
+            serial: serial.to_string(),
+        })
+    }
+
+    pub fn set_volume_raw(&mut self, channel: &str, volume: u8) -> Result<(), UtilityError> {
+        self.command(serde_json::json!({ "SetVolume": [channel, volume] }))
+    }
+
+    pub fn set_fader_colours(
+        &mut self,
+        fader: &str,
+        top: &str,
+        bottom: &str,
+    ) -> Result<(), UtilityError> {
+        self.command(serde_json::json!({ "SetFaderColours": [fader, top, bottom] }))
+    }
+
+    pub fn set_fader_mute(&mut self, fader: &str, state: &str) -> Result<(), UtilityError> {
+        self.command(serde_json::json!({ "SetFaderMuteState": [fader, state] }))
+    }
+
+    /// Routes `source` into the Stream Mix, or takes it out. On the Mac the Stream Mix is what
+    /// apps that ignore the channel setting hear, so this is what friends on a call hear.
+    pub fn set_stream_mix_source(&mut self, source: &str, on: bool) -> Result<(), UtilityError> {
+        self.command(serde_json::json!({ "SetRouter": [source, STREAM_MIX, on] }))
+    }
+
+    /// Writes the loaded profile to disk, as the Utility's own Save button does. Without it a
+    /// routing change lives only until the Utility restarts.
+    pub fn save_profile(&mut self) -> Result<(), UtilityError> {
+        self.command(serde_json::json!({ "SaveProfile": [] }))
+    }
+
+    /// Puts the lighting back to what the saved profile says.
+    pub fn load_profile_colours(&mut self, profile: &str) -> Result<(), UtilityError> {
+        self.command(serde_json::json!({ "LoadProfileColours": profile }))
+    }
+
+    fn command(&mut self, command: Value) -> Result<(), UtilityError> {
+        let body = serde_json::json!({ "Command": [self.serial, command] }).to_string();
+        let request = format!(
+            "POST {COMMAND_PATH} HTTP/1.1\r\nHost: localhost\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}",
+            body.len()
+        );
+        self.stream
+            .get_mut()
+            .write_all(request.as_bytes())
+            .map_err(|_| UtilityError::NotRunning)?;
+        let answer = self.read_response().ok_or(UtilityError::NotRunning)?;
+        if answer.trim() == COMMAND_OK {
+            Ok(())
+        } else {
+            Err(UtilityError::Refused(answer.trim().to_string()))
+        }
+    }
+
+    /// Reads one HTTP/1.1 response off the open connection: headers, then Content-Length bytes.
+    fn read_response(&mut self) -> Option<String> {
+        let mut length = 0usize;
+        loop {
+            let mut line = String::new();
+            if self.stream.read_line(&mut line).ok()? == 0 {
+                return None;
+            }
+            let line = line.trim_end();
+            if line.is_empty() {
+                break;
+            }
+            if let Some((name, value)) = line.split_once(':') {
+                if name.eq_ignore_ascii_case("content-length") {
+                    length = value.trim().parse().ok()?;
+                }
+            }
+        }
+        let mut body = vec![0u8; length];
+        self.stream.read_exact(&mut body).ok()?;
+        String::from_utf8(body).ok()
+    }
+}
+
+pub fn to_raw(percent: u8) -> u8 {
+    (f64::from(percent.min(100)) / 100.0 * FULL_VOLUME).round() as u8
+}
+
+fn connect() -> Option<TcpStream> {
+    // The Utility may listen on either the IPv4 or the IPv6 loopback.
+    let stream = UTILITY_ADDRESS
+        .to_socket_addrs()
+        .ok()?
+        .find_map(|address| TcpStream::connect_timeout(&address, TIMEOUT).ok())?;
+    stream.set_read_timeout(Some(TIMEOUT)).ok()?;
+    stream.set_write_timeout(Some(TIMEOUT)).ok()?;
+    Some(stream)
+}
+
+/// HTTP/1.0 keeps the body plain: no chunking to undo.
+fn exchange(request: &[u8]) -> Option<String> {
+    let mut stream = connect()?;
+    stream.write_all(request).ok()?;
+    let mut response = String::new();
+    stream.read_to_string(&mut response).ok()?;
+    response
+        .split_once("\r\n\r\n")
+        .map(|(_, body)| body.to_string())
+}
+
+fn fetch() -> Option<String> {
+    exchange(REQUEST)
+}
+
+pub fn parse_desk(body: &str) -> Option<Desk> {
+    let json: Value = serde_json::from_str(body).ok()?;
+    let (serial, mixer) = json.get("mixers")?.as_object()?.iter().next()?;
+    let volumes = mixer.get("levels")?.get("volumes")?;
+    let lighting = mixer.pointer("/lighting/faders")?;
+    let mut faders: Vec<FaderState> = mixer
+        .get("fader_status")?
+        .as_object()?
+        .iter()
+        .filter_map(|(letter, fader)| {
+            let channel = fader.get("channel")?.as_str()?;
+            let colour = |key: &str| {
+                lighting
+                    .pointer(&format!("/{letter}/colours/{key}"))
+                    .and_then(Value::as_str)
+                    .map(str::to_string)
+            };
+            Some(FaderState {
+                letter: letter.clone(),
+                channel: channel.to_string(),
+                volume: volumes.get(channel)?.as_u64()?.min(255) as u8,
+                colour_top: colour("colour_one")?,
+                colour_bottom: colour("colour_two")?,
+                mute_state: fader.get("mute_state")?.as_str()?.to_string(),
+            })
+        })
+        .collect();
+    faders.sort_by(|a, b| a.letter.cmp(&b.letter));
+    let stream_mix = mixer
+        .get("router")?
+        .as_object()?
+        .iter()
+        .filter_map(|(source, outputs)| Some((source.clone(), outputs.get(STREAM_MIX)?.as_bool()?)))
+        .collect();
+    Some(Desk {
+        serial: serial.clone(),
+        profile: mixer.get("profile_name")?.as_str()?.to_string(),
+        faders,
+        stream_mix,
+    })
+}
+
+pub fn parse(body: &str, channels: &[&str]) -> Option<Vec<MixerChannel>> {
+    let json: Value = serde_json::from_str(body).ok()?;
+    let mixer = json.get("mixers")?.as_object()?.values().next()?;
+    let faders = mixer.get("fader_status")?.as_object()?;
+    let volumes = mixer.get("levels")?.get("volumes")?;
+
+    Some(
+        channels
+            .iter()
+            .map(|&channel| {
+                let fader = faders
+                    .iter()
+                    .find(|(_, f)| f.get("channel").and_then(Value::as_str) == Some(channel));
+                let text = |value: Option<&Value>| {
+                    value
+                        .and_then(Value::as_str)
+                        .filter(|s| !s.is_empty())
+                        .map(str::to_string)
+                };
+                let volume = volumes.get(channel).and_then(Value::as_f64).unwrap_or(0.0);
+                MixerChannel {
+                    channel: channel.to_string(),
+                    fader: fader.map(|(letter, _)| letter.clone()),
+                    fader_name: fader.and_then(|(_, f)| text(f.pointer("/scribble/bottom_text"))),
+                    // Any state but Unmuted silences it somewhere; a channel with no fader cannot be muted here.
+                    muted: fader.is_some_and(|(_, f)| {
+                        f.get("mute_state").and_then(Value::as_str) != Some("Unmuted")
+                    }),
+                    volume: (volume / FULL_VOLUME * 100.0).round().clamp(0.0, 100.0) as u8,
+                }
+            })
+            .collect(),
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const BODY: &str = r#"{"mixers":{"S000000000XXX":{
+        "fader_status":{
+            "A":{"channel":"Mic","scribble":{"bottom_text":"Mic"},"mute_state":"MutedToX"},
+            "B":{"channel":"Music","scribble":{"bottom_text":"Spotify"},"mute_state":"Unmuted"},
+            "C":{"channel":"Chat","scribble":{"bottom_text":"Discord"},"mute_state":"MutedToAll"},
+            "D":{"channel":"System","scribble":null,"mute_state":"Unmuted"}},
+        "levels":{"volumes":{"System":149,"Game":128,"Chat":187,"Sample":255,"Music":0}}}}}"#;
+
+    #[test]
+    fn reads_the_fader_letter_name_mute_and_volume() {
+        let channels = parse(BODY, &["Music", "Chat"]).unwrap();
+        assert_eq!(channels[0].fader.as_deref(), Some("B"));
+        assert_eq!(channels[0].fader_name.as_deref(), Some("Spotify"));
+        assert!(!channels[0].muted);
+        assert_eq!(channels[0].volume, 0);
+        assert!(channels[1].muted);
+        assert_eq!(channels[1].volume, 73);
+    }
+
+    #[test]
+    fn a_channel_without_a_fader_has_a_volume_but_no_fader() {
+        let sample = &parse(BODY, &["Sample"]).unwrap()[0];
+        assert_eq!(sample.fader, None);
+        assert!(!sample.muted);
+        assert_eq!(sample.volume, 100);
+    }
+
+    #[test]
+    fn a_fader_with_no_display_text_has_no_name() {
+        let system = &parse(BODY, &["System"]).unwrap()[0];
+        assert_eq!(system.fader.as_deref(), Some("D"));
+        assert_eq!(system.fader_name, None);
+    }
+
+    #[test]
+    fn reads_the_desk_a_show_has_to_put_back() {
+        let body = r#"{"mixers":{"S1":{
+            "profile_name":"JoFaTech",
+            "router":{"Microphone":{"BroadcastMix":true,"ChatMic":true},"Music":{"BroadcastMix":true,"ChatMic":false}},
+            "fader_status":{
+                "B":{"channel":"Music","mute_state":"MutedToX"},
+                "A":{"channel":"Mic","mute_state":"Unmuted"}},
+            "levels":{"volumes":{"Mic":255,"Music":169}},
+            "lighting":{"faders":{
+                "A":{"style":"GradientMeter","colours":{"colour_one":"B400FF","colour_two":"003FFA"}},
+                "B":{"style":"GradientMeter","colours":{"colour_one":"00FF00","colour_two":"0000FF"}}}}}}}"#;
+        let desk = parse_desk(body).unwrap();
+        assert_eq!(desk.serial, "S1");
+        assert_eq!(desk.faders[0].letter, "A");
+        assert_eq!(desk.faders[1].channel, "Music");
+        assert_eq!(desk.faders[1].volume, 169);
+        assert_eq!(desk.faders[1].colour_top, "00FF00");
+        assert_eq!(desk.faders[1].mute_state, "MutedToX");
+        assert_eq!(desk.profile, "JoFaTech");
+        assert!(desk.stream_mix.contains(&("Music".to_string(), true)));
+        assert_eq!(desk.stream_mix_extras(), ["Music"]);
+    }
+
+    #[test]
+    fn anything_that_is_not_the_utilitys_json_is_none() {
+        assert_eq!(parse("<html>nope</html>", &["System"]), None);
+        assert_eq!(parse(r#"{"mixers":{}}"#, &["System"]), None);
+    }
+}

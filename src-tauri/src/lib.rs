@@ -1,0 +1,121 @@
+mod commands;
+pub mod coreaudio;
+mod error;
+pub mod router;
+pub mod settings;
+pub mod show;
+pub mod split;
+pub mod suggest;
+mod tray;
+pub mod utility;
+
+use std::sync::mpsc;
+use std::sync::Mutex;
+use std::time::Duration;
+
+use tauri::{AppHandle, Emitter, Manager, RunEvent, WindowEvent};
+use tauri_plugin_autostart::MacosLauncher;
+
+use commands::devices::{self, AppSettings, OVERVIEW_CHANGED};
+use router::Router;
+use settings::SettingsStore;
+
+/// Started at login with this flag, so the window stays closed.
+const HIDDEN_ARG: &str = "--hidden";
+/// Plugging the GoXLR in changes the device list several times in a row.
+const SETTLE: Duration = Duration::from_millis(1500);
+
+pub fn run() {
+    let app = tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_autostart::init(
+            MacosLauncher::LaunchAgent,
+            Some(vec![HIDDEN_ARG]),
+        ))
+        .invoke_handler(tauri::generate_handler![
+            devices::get_overview,
+            devices::create_devices,
+            devices::remove_devices,
+            devices::set_keep_devices,
+            devices::set_use_defaults,
+            devices::set_app_channel,
+            devices::pick_app,
+            devices::dismiss_suggestion,
+            devices::set_suggestions,
+            devices::set_show_quiet_apps,
+            devices::run_show,
+            devices::set_design,
+            devices::set_friends_hear,
+            devices::set_show_in,
+            devices::set_start_at_login,
+        ])
+        .setup(|app| {
+            let store = SettingsStore::new(app.path().app_data_dir()?);
+            let current = store.load();
+            app.manage(AppSettings {
+                store,
+                current: Mutex::new(current),
+            });
+
+            app.manage(Router::beside_current_exe());
+
+            tray::create(app.handle())?;
+            tray::apply_presence(app.handle());
+            watch(app.handle().clone());
+            if !std::env::args().any(|arg| arg == HIDDEN_ARG) {
+                tray::show(app.handle());
+            }
+            Ok(())
+        })
+        .on_window_event(|window, event| {
+            if matches!(event, WindowEvent::Destroyed) && window.label() == tray::MAIN_WINDOW {
+                tray::window_closed(window.app_handle());
+            }
+        })
+        .build(tauri::generate_context!())
+        .expect("error while building tauri application");
+
+    app.run(|app, event| match event {
+        // Closing the last window is not quitting: the menu bar icon stays.
+        // Quit from the menu passes an exit code, and that one goes through.
+        RunEvent::ExitRequested { api, code, .. } if code.is_none() => api.prevent_exit(),
+        // Un-mutes every routed app on the way out.
+        RunEvent::Exit => app.state::<Router>().stop(),
+        #[cfg(target_os = "macos")]
+        RunEvent::Reopen { .. } => tray::show(app),
+        _ => {}
+    });
+}
+
+/// Checks the devices once now, then only when CoreAudio reports a change.
+/// The thread is blocked on the channel in between, so an idle app does nothing.
+fn watch(app: AppHandle) {
+    let (sender, receiver) = mpsc::channel();
+    if let Err(status) = coreaudio::watch_device_list(sender.clone()) {
+        eprintln!("Could not listen for audio device changes (CoreAudio error {status})");
+    }
+    // Stands in for a change, so the first check runs through the same path.
+    let _ = sender.send(());
+
+    std::thread::spawn(move || {
+        while receiver.recv().is_ok() {
+            while receiver.recv_timeout(SETTLE).is_ok() {}
+
+            let settings = app.state::<AppSettings>().get();
+            let status = if settings.keep_devices {
+                devices::ensure_if_connected(&settings).unwrap_or_else(|e| {
+                    eprintln!("{e}");
+                    split::status()
+                })
+            } else {
+                split::status()
+            };
+            // The engine follows device changes itself; this only makes sure it is
+            // running when there are routes, and restarts it if it ever died.
+            if let Err(e) = devices::sync_routes(&app) {
+                eprintln!("{e}");
+            }
+            let _ = app.emit(OVERVIEW_CHANGED, devices::overview(&app, status));
+        }
+    });
+}

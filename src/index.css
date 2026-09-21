@@ -1,0 +1,171 @@
+@import "tailwindcss";
+
+/*
+  Glass. Frosted white panels over a soft pastel backdrop: light by default, because
+  it gives the best contrast. One accent colour, and soft shadows that lift the panels
+  off the backdrop. A dark variant follows below.
+*/
+
+@theme {
+  /* Surfaces. Panels are see-through white, so the backdrop tints them. */
+  --color-canvas: #eef0f4;                     /* fallback under the backdrop, and the fill of wells */
+  --color-surface: rgb(255 255 255 / 0.66);    /* panels, strips */
+  --color-solid: #ffffff;                      /* things that float: chips, menus, the status pill, toasts */
+  --color-raised: rgb(118 118 128 / 0.12);     /* hover, wells, meter tracks */
+  --color-raised-soft: rgb(118 118 128 / 0.07);
+  --color-line: rgb(0 0 0 / 0.09);             /* dividers */
+  --color-edge: rgb(255 255 255 / 0.9);        /* the bright rim on glass */
+
+  /* Text */
+  --color-ink: #1d1d1f;
+  --color-ink-muted: #48484e;
+  /* Faint, but still text: 4.5:1 even over the deepest pool of the backdrop. */
+  --color-ink-faint: #5c5c63;
+
+  /* The one accent: selection, live levels, the main action */
+  /* Apple's system blue is too light for white text on it (4.0:1). This passes both ways. */
+  --color-accent: #0062cc;
+  /* What is written on top of the accent and the danger colour. */
+  --color-on-accent: #ffffff;
+  --color-on-danger: #ffffff;
+
+  /* Status. Darkened from Apple's system colours so they hold as text on white. */
+  --color-success: #1f9d45;
+  --color-warning: #8f4a00;
+  --color-danger: #d12f26;
+
+  /* Type */
+  --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, monospace;
+
+  /* 13, not 12: the small print was the part that was hard to read. */
+  --text-caption: 0.8125rem;
+  --text-caption--line-height: 1.125rem;
+  --text-body: 0.875rem;
+  --text-body--line-height: 1.25rem;
+  --text-title: 1rem;
+  --text-title--line-height: 1.5rem;
+  --text-heading: 1.375rem;
+  --text-heading--line-height: 1.75rem;
+
+  /* Shape. Radius grows with the size of the thing; glass wants it a little rounder. */
+  --radius-control: 8px;
+  --radius-panel: 14px;
+  --radius-dialog: 16px;
+
+  /* Shadows. Soft and low, as if the panels float just off the backdrop. */
+  --shadow-glass: 0 8px 24px -14px rgb(30 40 80 / 0.35);
+  --shadow-float: 0 1px 2px rgb(0 0 0 / 0.08), 0 4px 14px -6px rgb(30 40 80 / 0.25);
+}
+
+:root {
+  color-scheme: light;
+  /* The three pools of colour behind the glass. */
+  --backdrop-a: #c9d8ff;
+  --backdrop-b: #ffd9ec;
+  --backdrop-c: #d8f5e6;
+}
+
+/* Dark glass: a dark grey rather than black, with only a hint of glow. Text is white and 85% white,
+   and panels and chips are clearly lifted from a darker ground, so everything keeps its contrast. */
+[data-theme="dark"] {
+  color-scheme: dark;
+  --color-canvas: #16161b;
+  --color-surface: rgb(255 255 255 / 0.1);
+  --color-solid: #3d3d49;
+  --color-raised: rgb(255 255 255 / 0.16);
+  --color-raised-soft: rgb(255 255 255 / 0.09);
+  --color-line: rgb(255 255 255 / 0.17);
+  --color-edge: rgb(255 255 255 / 0.22);
+  --color-ink: #ffffff;
+  --color-ink-muted: #d8d8e0;
+  --color-ink-faint: #a9a9b6;
+  --color-accent: #6db5ff;
+  --color-on-accent: #071321;
+  --color-on-danger: #1f0806;
+  --color-success: #30d158;
+  --color-warning: #ffb340;
+  --color-danger: #ff8078;
+  --shadow-glass: 0 10px 30px -16px rgb(0 0 0 / 0.7);
+  --shadow-float: 0 1px 2px rgb(0 0 0 / 0.35), 0 6px 16px -8px rgb(0 0 0 / 0.6);
+  --backdrop-a: rgb(88 86 214 / 0.2);
+  --backdrop-b: rgb(191 90 242 / 0.14);
+  --backdrop-c: rgb(10 132 255 / 0.13);
+}
+
+@media (prefers-color-scheme: dark) {
+  [data-theme="system"] {
+  color-scheme: dark;
+    --color-canvas: #16161b;
+    --color-surface: rgb(255 255 255 / 0.1);
+    --color-solid: #3d3d49;
+    --color-raised: rgb(255 255 255 / 0.16);
+    --color-raised-soft: rgb(255 255 255 / 0.09);
+    --color-line: rgb(255 255 255 / 0.17);
+    --color-edge: rgb(255 255 255 / 0.22);
+    --color-ink: #ffffff;
+    --color-ink-muted: #d8d8e0;
+    --color-ink-faint: #a9a9b6;
+    --color-accent: #6db5ff;
+  --color-on-accent: #071321;
+  --color-on-danger: #1f0806;
+    --color-success: #30d158;
+    --color-warning: #ffb340;
+    --color-danger: #ff8078;
+    --shadow-glass: 0 10px 30px -16px rgb(0 0 0 / 0.7);
+    --shadow-float: 0 1px 2px rgb(0 0 0 / 0.35), 0 6px 16px -8px rgb(0 0 0 / 0.6);
+    --backdrop-a: rgb(88 86 214 / 0.2);
+    --backdrop-b: rgb(191 90 242 / 0.14);
+    --backdrop-c: rgb(10 132 255 / 0.13);
+  }
+}
+
+@layer base {
+  html,
+  body,
+  #root {
+    height: 100%;
+    overscroll-behavior: none;
+  }
+
+  html {
+    background: var(--color-canvas);
+    color: var(--color-ink);
+  }
+
+  body {
+    font-family: var(--font-sans);
+    font-size: var(--text-body);
+    line-height: var(--text-body--line-height);
+    -webkit-font-smoothing: antialiased;
+  }
+
+  ::selection {
+    background: color-mix(in oklab, var(--color-accent) 25%, transparent);
+  }
+
+  :focus-visible {
+    outline: 2px solid color-mix(in oklab, var(--color-accent) 60%, transparent);
+    outline-offset: 2px;
+  }
+}
+
+@layer components {
+  /* What the glass sits on: three soft pools of colour on a cool grey. */
+  .glass-backdrop {
+    background:
+      radial-gradient(60% 55% at 10% 0%, var(--backdrop-a) 0%, transparent 70%),
+      radial-gradient(60% 60% at 95% 6%, var(--backdrop-b) 0%, transparent 70%),
+      radial-gradient(75% 70% at 50% 112%, var(--backdrop-c) 0%, transparent 70%),
+      var(--color-canvas);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}
