@@ -1,10 +1,16 @@
 import type { Api } from './api'
-import type { AppRow, Overview, SplitDevice } from './types'
+import { screenshotMode } from './screenshot'
+import { findApps } from './tauriApi'
+import type { AppRow, MixerChannel, Overview, PickedApp, SplitDevice } from './types'
 
-// Made-up data for working on the window in a browser. Add ?state=missing or
-// ?state=offline to the URL to see the other states.
+// Made-up data, for two things:
+// - Working on the window in a browser (`npm run dev`). Add ?state=missing or ?state=offline
+//   to the URL to see the other states, and ?theme=dark for the dark theme.
+// - Screenshot mode (the app started with --screenshot): a tidy desk that holds still,
+//   with the real icons of the apps installed on this Mac.
 
-const state = new URLSearchParams(window.location.search).get('state')
+const params = new URLSearchParams(window.location.search)
+const state = screenshotMode ? null : params.get('state')
 
 const device = (label: string, direction: SplitDevice['direction'], left: number): SplitDevice => ({
   label,
@@ -28,6 +34,36 @@ const app = (bundleId: string, name: string, channel = 'System', rest: Partial<A
   ...rest,
 })
 
+/** One ordinary evening: music on Spotify, a call on Discord, the rest on System. */
+const SHOWCASE_MIXER: MixerChannel[] = [
+  { channel: 'Mic', fader: 'A', faderName: 'Mic', muted: false, volume: 82 },
+  { channel: 'System', fader: 'D', faderName: 'System', muted: false, volume: 45 },
+  { channel: 'Game', fader: null, faderName: null, muted: false, volume: 50 },
+  { channel: 'Chat', fader: 'C', faderName: 'Discord', muted: false, volume: 72 },
+  { channel: 'Music', fader: 'B', faderName: 'Spotify', muted: false, volume: 64 },
+  { channel: 'Sample', fader: null, faderName: null, muted: false, volume: 90 },
+]
+
+/** Apps that ship with macOS, and common ones. One that is not installed shows its first letter. */
+const SHOWCASE_APPS: AppRow[] = [
+  app('com.spotify.client', 'Spotify', 'Music'),
+  app('com.hnc.Discord', 'Discord', 'Chat'),
+  app('com.google.Chrome', 'Google Chrome', 'Chat'),
+  app('com.apple.Safari', 'Safari', 'System', { playing: true }),
+  app('com.apple.FaceTime', 'FaceTime', 'System', { suggestion: 'Chat', suggestionReason: 'usingMic' }),
+  app('com.apple.mail', 'Mail'),
+  app('notion.id', 'Notion'),
+  app('com.apple.MobileSMS', 'Messages'),
+]
+
+/** How loud each routed app is on the showcase desk. The meters sway a little around these. */
+const SHOWCASE_LEVELS: Record<string, number> = {
+  'com.spotify.client': 0.6,
+  'com.hnc.Discord': 0.38,
+  'com.google.Chrome': 0.26,
+}
+const SHOWCASE_MIC = 0.3
+
 let overview: Overview = {
   status: {
     goxlr: state === 'offline' ? null : 'GoXLR',
@@ -45,7 +81,7 @@ let overview: Overview = {
     defaultInput: 'Chat Mic (GoXLR)',
     defaultsAreOurs: true,
   },
-  mixer: [
+  mixer: screenshotMode ? SHOWCASE_MIXER : [
     { channel: 'Mic', fader: 'A', faderName: 'Mic', muted: false, volume: 100 },
     { channel: 'System', fader: 'D', faderName: 'System', muted: false, volume: 58 },
     { channel: 'Game', fader: null, faderName: null, muted: false, volume: 50 },
@@ -53,8 +89,8 @@ let overview: Overview = {
     { channel: 'Music', fader: 'B', faderName: 'Spotify', muted: state === 'missing', volume: 66 },
     { channel: 'Sample', fader: null, faderName: null, muted: false, volume: 90 },
   ],
-  streamMixExtras: state === 'missing' ? [] : ['Chat', 'Music', 'Game', 'System'],
-  apps: [
+  streamMixExtras: screenshotMode || state === 'missing' ? [] : ['Chat', 'Music', 'Game', 'System'],
+  apps: screenshotMode ? SHOWCASE_APPS : [
     app('com.hnc.Discord', 'Discord', 'System', { active: false, suggestion: 'Chat', suggestionReason: 'usingMic' }),
     app('com.google.Chrome', 'Google Chrome', 'System', { playing: true }),
     app('notion.id', 'Notion'),
@@ -69,7 +105,7 @@ let overview: Overview = {
   startAtLogin: false,
   suggestions: true,
   showQuietApps: false,
-  theme: (new URLSearchParams(window.location.search).get('theme') as Overview['theme']) ?? 'light',
+  theme: screenshotMode?.theme ?? (params.get('theme') as Overview['theme'] | null) ?? 'light',
   liveLevels: true,
   showIn: 'menu-bar',
 }
@@ -79,10 +115,13 @@ if (state === 'missing') {
   overview.status.devices[6] = { ...device('Chat Mic', 'input', 3), state: 'wrongChannels' }
 }
 
-// Real icons for the preview, when scripts/mock-icons.sh has put them in public/.
-const icons = fetch('/mock-apps.json')
-  .then(r => (r.ok ? (r.json() as Promise<{ bundleId: string; icon: string | null }[]>) : []))
-  .catch(() => [])
+// The browser preview has no way to reach the apps, so it shows their first letters.
+const icons: Promise<PickedApp[]> = screenshotMode
+  ? findApps(overview.apps.map(a => a.bundleId)).catch(() => [])
+  : Promise.resolve([])
+
+/** A slow, small sway, different for each meter, so a picture never catches one at zero. */
+const sway = (base: number, seed: number) => base + Math.sin(performance.now() / 700 + seed) * 0.03
 
 const result = async (): Promise<Overview> => {
   const found = await icons
@@ -160,11 +199,19 @@ export const mockApi: Api = {
   onOverviewChanged: () => () => {},
   onLevels: handler => {
     const timer = window.setInterval(() => {
-      handler(overview.apps.filter(a => a.active).map(a => ({ bundleId: a.bundleId, level: 0.05 + Math.random() * 0.5 })))
+      const active = overview.apps.filter(a => a.active)
+      handler(
+        active.map((a, i) => ({
+          bundleId: a.bundleId,
+          level: screenshotMode ? sway(SHOWCASE_LEVELS[a.bundleId] ?? 0.3, i) : 0.05 + Math.random() * 0.5,
+        })),
+      )
     }, 83)
     return () => window.clearInterval(timer)
   },
   onMixerChanged: handler => {
+    // A screenshot wants the faders to hold still.
+    if (screenshotMode) return () => {}
     // Somebody riding the Discord fader.
     let t = 0
     const timer = window.setInterval(() => {
@@ -177,7 +224,10 @@ export const mockApi: Api = {
     return () => window.clearInterval(timer)
   },
   onMicLevel: handler => {
-    const timer = window.setInterval(() => handler(0.002 + Math.random() * 0.2), 100)
+    const timer = window.setInterval(
+      () => handler(screenshotMode ? sway(SHOWCASE_MIC, 9) : 0.002 + Math.random() * 0.2),
+      100,
+    )
     return () => window.clearInterval(timer)
   },
   onWindowFocus: () => () => {},

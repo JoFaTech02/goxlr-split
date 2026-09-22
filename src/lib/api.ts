@@ -1,4 +1,5 @@
 import { mockApi } from './mockApi'
+import { screenshotMode } from './screenshot'
 import { tauriApi } from './tauriApi'
 import { UNKNOWN_ERROR } from './text'
 import type { Level, MixerChannel, Overview, PickedApp, Place, Theme } from './types'
@@ -34,8 +35,8 @@ export type Api = {
   onWindowFocus: (handler: () => void) => () => void
 }
 
-// Outside Tauri (plain `npm run dev` in a browser) the window runs on made-up data.
-export const api: Api = '__TAURI_INTERNALS__' in window ? tauriApi : mockApi
+// Outside Tauri (plain `npm run dev` in a browser), and in screenshot mode, the window runs on made-up data.
+export const api: Api = '__TAURI_INTERNALS__' in window && !screenshotMode ? tauriApi : mockApi
 
 export function errorMessage(e: unknown): string {
   return typeof e === 'string' ? e : e instanceof Error ? e.message : UNKNOWN_ERROR
