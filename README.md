@@ -51,7 +51,7 @@ GoXLR Split fills that gap. It is not a second mixer: faders, mutes, effects and
 ### Install
 
 ```bash
-git clone https://github.com/JoFaTech2508/goxlr-split.git
+git clone https://github.com/JoFaTech02/goxlr-split.git
 cd goxlr-split
 npm install
 ```
@@ -114,4 +114,4 @@ goxlr-split/
 
 <p align="center">Built with Tauri, Rust, React and Swift.</p>
 
-<p align="center">&copy; 2026 JoFaTech2508</p>
+<p align="center">&copy; 2026 JoFaTech02</p>
