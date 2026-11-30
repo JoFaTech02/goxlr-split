@@ -16,6 +16,10 @@
   <img src="https://img.shields.io/badge/license-MIT-green?style=flat-square" alt="MIT license">
 </p>
 
+<p align="center">
+  <img src="docs/screenshot.png" width="760" alt="The GoXLR Split window: one column per physical fader, with Spotify on Music, Discord and Chrome on Chat, and a suggestion to put FaceTime on Chat">
+</p>
+
 ---
 
 ## Why GoXLR Split
