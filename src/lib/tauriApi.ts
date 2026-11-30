@@ -8,6 +8,9 @@ import type { Level, Overview, PickedApp } from './types'
 const OVERVIEW_CHANGED = 'overview-changed'
 const LEVELS = 'levels'
 
+/** Installed apps by bundle ID, with their icons. Only screenshot mode asks. */
+export const findApps = (bundleIds: string[]) => invoke<PickedApp[]>('find_apps', { bundleIds })
+
 export const tauriApi: Api = {
   getOverview: () => invoke<Overview>('get_overview'),
   createDevices: () => invoke<Overview>('create_devices'),

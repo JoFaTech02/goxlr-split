@@ -427,6 +427,17 @@ pub async fn pick_app(app: AppHandle) -> Option<AudioApp> {
     app.state::<Router>().app_at(&path)
 }
 
+/// The installed apps with these bundle IDs, icons included. Screenshot mode uses it to
+/// show real icons on its made-up desk.
+#[tauri::command]
+pub async fn find_apps(app: AppHandle, bundle_ids: Vec<String>) -> Vec<AudioApp> {
+    app.state::<Router>()
+        .list_apps(&bundle_ids)
+        .into_iter()
+        .filter(|found| bundle_ids.contains(&found.bundle_id))
+        .collect()
+}
+
 #[tauri::command]
 pub async fn set_start_at_login(app: AppHandle, enabled: bool) -> Result<Overview, AppError> {
     let autolaunch = app.autolaunch();

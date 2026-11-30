@@ -22,10 +22,14 @@ use settings::SettingsStore;
 
 /// Started at login with this flag, so the window stays closed.
 const HIDDEN_ARG: &str = "--hidden";
+/// A window on made-up data for screenshots, and nothing else: no menu bar item, no
+/// devices, no audio engine. Safe to run beside the real app with `open -n`.
+const SCREENSHOT_ARG: &str = "--screenshot";
 /// Plugging the GoXLR in changes the device list several times in a row.
 const SETTLE: Duration = Duration::from_millis(1500);
 
 pub fn run() {
+    let screenshot = std::env::args().any(|arg| arg == SCREENSHOT_ARG);
     let app = tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_autostart::init(
@@ -48,8 +52,9 @@ pub fn run() {
             devices::set_friends_hear,
             devices::set_show_in,
             devices::set_start_at_login,
+            devices::find_apps,
         ])
-        .setup(|app| {
+        .setup(move |app| {
             let store = SettingsStore::new(app.path().app_data_dir()?);
             let current = store.load();
             app.manage(AppSettings {
@@ -59,6 +64,10 @@ pub fn run() {
 
             app.manage(Router::beside_current_exe());
 
+            if screenshot {
+                tray::show_for_screenshot(app.handle());
+                return Ok(());
+            }
             tray::create(app.handle())?;
             tray::apply_presence(app.handle());
             watch(app.handle().clone());
@@ -67,20 +76,27 @@ pub fn run() {
             }
             Ok(())
         })
-        .on_window_event(|window, event| {
+        .on_window_event(move |window, event| {
             if matches!(event, WindowEvent::Destroyed) && window.label() == tray::MAIN_WINDOW {
-                tray::window_closed(window.app_handle());
+                if screenshot {
+                    // Nothing else of it is running, so there is nothing to stay for.
+                    window.app_handle().exit(0);
+                } else {
+                    tray::window_closed(window.app_handle());
+                }
             }
         })
         .build(tauri::generate_context!())
         .expect("error while building tauri application");
 
-    app.run(|app, event| match event {
+    app.run(move |app, event| match event {
         // Closing the last window is not quitting: the menu bar icon stays.
         // Quit from the menu passes an exit code, and that one goes through.
         RunEvent::ExitRequested { api, code, .. } if code.is_none() => api.prevent_exit(),
         // Un-mutes every routed app on the way out.
         RunEvent::Exit => app.state::<Router>().stop(),
+        #[cfg(target_os = "macos")]
+        RunEvent::Reopen { .. } if screenshot => tray::show_for_screenshot(app),
         #[cfg(target_os = "macos")]
         RunEvent::Reopen { .. } => tray::show(app),
         _ => {}

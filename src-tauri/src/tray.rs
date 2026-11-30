@@ -153,7 +153,12 @@ fn run_show() {
 }
 
 pub fn show(app: &AppHandle) {
-    report(open_window(app));
+    report(open_window(app, false));
+}
+
+/// The window on made-up data. The page reads the flag before any of its own code runs.
+pub fn show_for_screenshot(app: &AppHandle) {
+    report(open_window(app, true));
 }
 
 pub fn toggle(app: &AppHandle) {
@@ -169,7 +174,7 @@ pub fn window_closed(app: &AppHandle) {
     app.state::<Router>().set_meters(false);
 }
 
-fn open_window(app: &AppHandle) -> tauri::Result<()> {
+fn open_window(app: &AppHandle, screenshot: bool) -> tauri::Result<()> {
     let window = match app.get_webview_window(MAIN_WINDOW) {
         Some(window) => window,
         None => {
@@ -182,14 +187,23 @@ fn open_window(app: &AppHandle) -> tauri::Result<()> {
             else {
                 return Ok(());
             };
-            WebviewWindowBuilder::from_config(app, config)?.build()?
+            let builder = WebviewWindowBuilder::from_config(app, config)?;
+            if screenshot {
+                builder
+                    .initialization_script(screenshot_flag(&app.state::<AppSettings>().get().theme))
+                    .build()?
+            } else {
+                builder.build()?
+            }
         }
     };
     apply_design(app);
     window.unminimize()?;
     window.show()?;
     window.set_focus()?;
-    app.state::<Router>().set_meters(true);
+    if !screenshot {
+        app.state::<Router>().set_meters(true);
+    }
     Ok(())
 }
 
@@ -231,6 +245,16 @@ pub fn apply_design(app: &AppHandle) {
         window.set_background_color(background.map(|(r, g, b)| tauri::window::Color(r, g, b, 255))),
     );
 }
+
+/// Screenshot mode, as the page sees it. It keeps the theme from the settings, so the page
+/// matches the title bar that `apply_design` gives the window.
+fn screenshot_flag(theme: &str) -> String {
+    let theme = serde_json::to_string(theme).unwrap_or_else(|_| "null".into());
+    format!("window.{SCREENSHOT_FLAG} = {{ theme: {theme} }};")
+}
+
+/// Read by `src/lib/screenshot.ts`.
+const SCREENSHOT_FLAG: &str = "__GOXLR_SPLIT_SCREENSHOT__";
 
 fn report(result: tauri::Result<()>) {
     if let Err(error) = result {

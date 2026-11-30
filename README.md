@@ -76,6 +76,14 @@ Both compile the Swift audio engine first (`scripts/build-engine.sh`).
 
 To work on the window alone, `npm run dev` and open `http://localhost:1420`. Outside Tauri it runs on made-up data. Add `?state=missing`, `?state=offline` or `?theme=dark` to see the other states.
 
+For screenshots, start a second copy in screenshot mode:
+
+```bash
+open -n -a "GoXLR Split" --args --screenshot
+```
+
+It opens the window on a tidy made-up desk, with the real icons of the apps on your Mac. It adds no menu bar item, touches no devices and runs no audio engine, so the real app keeps working beside it. Closing the window quits it.
+
 The first time an app is moved off System, macOS asks for "System Audio Recording". That permission is what lets the engine catch an app's sound. Nothing is recorded or saved.
 
 ### Checks
