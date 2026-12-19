@@ -32,7 +32,7 @@ export function Steps() {
               >
                 <div className="min-w-0 flex-1">
                   <p className={`text-body font-semibold ${state === 'later' ? 'text-ink-faint' : 'text-ink'}`}>{step.title}</p>
-                  <p className={`text-caption ${state === 'done' ? 'text-success-ink' : 'text-ink-muted'}`}>{step.line}</p>
+                  {step.line && <p className="text-caption text-ink-muted">{step.line}</p>}
                 </div>
                 {state === 'now' && step.action && (
                   <button type="button" className={`${btnPrimary} shrink-0`} disabled={busy} onClick={step.action.run}>
