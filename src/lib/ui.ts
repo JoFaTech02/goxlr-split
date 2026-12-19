@@ -97,7 +97,7 @@ export const btnIcon =
 
 /** One choice in a short list of big targets. */
 export const choice =
-  'flex h-11 w-full items-center gap-3 rounded-control border border-line bg-raised-soft px-3 text-left transition-colors hover:bg-raised active:bg-raised'
+  'flex h-11 w-full items-center gap-3 rounded-control border border-edge bg-choice px-3 text-left transition-colors hover:bg-choice-hover active:bg-choice-hover'
 
 /** A row on a strip that is an action, not an app: quiet apps, add app. */
 export const stripAction =

@@ -113,7 +113,7 @@ function Sheet({ outputs, first }: { outputs: MixerChannel[]; first: PickedApp |
               {faders.map(o => (
                 <button key={o.channel} type="button" className={choice} disabled={busy} onClick={() => void choose(o.channel)}>
                   <span className="min-w-0 flex-1 truncate text-body font-medium">{o.faderName ?? o.channel}</span>
-                  <span className="shrink-0 text-caption text-ink-faint">
+                  <span className="shrink-0 text-caption text-ink-muted">
                     {faderChoice(o.fader)}
                     {o.faderName && o.faderName !== o.channel ? ` · ${o.channel}` : ''}
                   </span>

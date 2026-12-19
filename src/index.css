@@ -13,6 +13,8 @@
   --color-solid: #ffffff;                      /* things that float: menus, dialogs, messages */
   --color-raised: #e8e8ed;                     /* hover, pressed, the track of a switch group */
   --color-raised-soft: #f2f2f7;                /* an app on a strip, a group of rows inside a card */
+  --color-choice: #f2f2f7;                     /* a row to pick in a dialog, with the card edge around it */
+  --color-choice-hover: #e5e5ea;
   --color-track: #e3e3e8;                      /* the empty part of a bar */
   --color-switch-off: #8e8e93;                 /* 3.3:1 on a card */
   --color-line: #e5e5ea;                       /* dividers inside a card */
@@ -73,6 +75,8 @@
   --color-solid: #2a2a2f;
   --color-raised: #313137;
   --color-raised-soft: #27272c;
+  --color-choice: #38383f;
+  --color-choice-hover: #424249;
   --color-track: #45454d;
   --color-switch-off: #6c6c76;
   --color-line: #303036;
@@ -103,6 +107,8 @@
     --color-solid: #2a2a2f;
     --color-raised: #313137;
     --color-raised-soft: #27272c;
+  --color-choice: #38383f;
+  --color-choice-hover: #424249;
     --color-track: #45454d;
     --color-switch-off: #6c6c76;
     --color-line: #303036;

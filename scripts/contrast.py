@@ -67,6 +67,12 @@ for title, t in (("LIGHT", light), ("DARK", dark)):
     check(title, "Remove text on its red hover", c("danger"), tint("danger", 0.08), 4.5)
     check(title, "Run setup again text on its blue hover", c("accent"), tint("accent", 0.08), 4.5)
     check(title, "card edge against the ground", c("edge"), ground, 1.9)
+    check(title, "dialog row edge against the dialog", c("edge"), c("solid"), 1.6)
+    check(title, "dialog row fill against the dialog", c("choice"), c("solid"), 1.1)
+    check(title, "dialog row hover against the row", c("choice-hover"), c("choice"), 1.1)
+    for ink in ("ink", "ink-muted"):
+        check(title, f"{ink} on a dialog row", c(ink), c("choice"), 4.5)
+        check(title, f"{ink} on a hovered dialog row", c(ink), c("choice-hover"), 4.5)
     check(title, "selected view against its track", c("view-on"), c("raised"), 1.2)
     check(title, "switch off against its card", c("switch-off"), card, 3.0)
     check(title, "switch on against its card", c("success"), card, 3.0)
