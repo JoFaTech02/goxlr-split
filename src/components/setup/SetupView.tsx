@@ -39,6 +39,7 @@ import {
   devicesNeedAttention,
   removeConfirm,
   removeHint,
+  OUR_DEFAULTS,
   setupOkLine,
 } from '../../lib/text'
 import type { Place, Theme } from '../../lib/types'
@@ -89,6 +90,9 @@ export function SetupView() {
 function StatusCard() {
   const devices = useDeviceStore(s => s.overview?.status.devices ?? [])
   const goxlr = useDeviceStore(s => s.overview?.status.goxlr ?? null)
+  const defaultOutput = useDeviceStore(s => s.overview?.status.defaultOutput ?? null)
+  const defaultInput = useDeviceStore(s => s.overview?.status.defaultInput ?? null)
+  const defaultsAreOurs = useDeviceStore(s => s.overview?.status.defaultsAreOurs ?? false)
   const setSetupAgain = useAppStore(s => s.setSetupAgain)
   const problems = devices.filter(d => d.state !== 'ok' && d.state !== 'offline')
   const healthy = devices.length - problems.length
@@ -103,7 +107,7 @@ function StatusCard() {
       <div className="min-w-0 flex-1">
         <p className="text-body font-semibold">{problems.length === 0 ? SETUP_OK : devicesNeedAttention(problems.length)}</p>
         {problems.length === 0 ? (
-          <p className="text-caption text-ink-muted">{setupOkLine(healthy)}</p>
+          <p className="text-caption text-ink-muted">{setupOkLine(healthy, defaultsAreOurs ? OUR_DEFAULTS : defaultsNow(defaultOutput, defaultInput))}</p>
         ) : (
           <div className="mt-1 flex flex-wrap items-center gap-1.5">
             <span className="text-caption text-ink-muted">{DEVICES_PROBLEM}</span>

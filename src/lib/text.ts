@@ -150,8 +150,9 @@ export const OPEN_MIXER = 'Open the mixer'
 export const FINISH = 'Done'
 export const SETUP_AGAIN = 'Run setup again'
 export const SETUP_OK = 'Set up and working'
-export const setupOkLine = (devices: number) =>
-  `${devices} GoXLR devices on this Mac. Mac sound plays on System, calls hear Chat Mic.`
+export const OUR_DEFAULTS = 'Mac sound plays on System, calls hear Chat Mic.'
+/** `defaults` is OUR_DEFAULTS, or what the Mac really uses when that is something else. */
+export const setupOkLine = (devices: number, defaults: string) => `${devices} GoXLR devices on this Mac. ${defaults}`
 // Setup groups
 export const GROUP_DEVICES = 'Devices'
 export const GROUP_APPS = 'Apps'
