@@ -17,8 +17,8 @@ export const btnGhostSmall = `${BTN_SMALL} border border-edge text-ink hover:bg-
 /** The second step of a removal: same place, now asking. */
 export const btnDangerSmall = `${BTN_SMALL} bg-danger text-on-danger hover:bg-danger/90 active:bg-danger/80`
 
-/** A card: solid, with an edge that holds against the ground. No shadow: only floating things get one. */
-const CARD = 'border border-edge bg-surface'
+/** A card: solid, with a thin edge and a soft shadow that lift it off the window. */
+const CARD = 'border border-edge bg-surface shadow-card'
 export const panel = `rounded-panel ${CARD}`
 export const label = 'text-caption font-medium text-ink-muted'
 export const hint = 'text-caption text-ink-faint'
@@ -41,7 +41,7 @@ export const segment =
 export const segmentThumb = 'absolute top-0.5 bottom-0.5 left-0.5 rounded-[6px] transition-transform duration-150 ease-out'
 export const segmentOn = 'bg-solid shadow-[0_1px_2px_rgb(0_0_0/0.15)]'
 /** The one switch that matters most on screen, the view: filled with ink. */
-export const segmentOnStrong = 'bg-ink'
+export const segmentOnStrong = 'bg-view-on shadow-view'
 /** The default choice, selected: present but quiet, so real choices stand out down a list. */
 export const segmentOnQuiet = 'bg-raised'
 export const segmentOff = 'text-ink-muted hover:text-ink'

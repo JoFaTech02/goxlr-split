@@ -36,7 +36,7 @@ export function Segmented({ label, options, value, quietOption, disabled = false
           role="radio"
           aria-checked={option === value}
           disabled={disabled}
-          className={`${segment} ${option !== value ? segmentOff : strong ? 'text-on-ink' : 'text-ink'}`}
+          className={`${segment} ${option !== value ? segmentOff : strong ? 'text-on-view' : 'text-ink'}`}
           onClick={() => option !== value && onChange(option)}
         >
           {option}
