@@ -4,8 +4,10 @@
 // app's sound with a CoreAudio process tap (which also mutes the original),
 // and play it on the GoXLR channel pair the user picked.
 //
-//   goxlr-route apps [bundle id ...]   print the running apps that use sound, plus the named
-//                                      apps whether running or not, as JSON, and exit
+//   goxlr-route apps [--no-icon id,...] [bundle id ...]
+//                                      print the running apps that use sound, plus the named
+//                                      apps whether running or not, as JSON, and exit. Apps
+//                                      after --no-icon come without their icon: the caller has it.
 //   goxlr-route info <path to .app>    print that one app, as JSON, and exit
 //   goxlr-route run    read {"rules":[...]} and {"meters":true} lines on stdin,
 //                      write {"rules":[...]} state lines and {"levels":[...]} meter lines on stdout
@@ -146,13 +148,17 @@ func iconPNG(_ image: NSImage?) -> String? {
     return bitmap.representation(using: .png, properties: [:])?.base64EncodedString()
 }
 
+/// Bundle IDs whose icon the caller already holds. Drawing icons is most of the cost of a scan.
+var iconless: Set<String> = []
+
 func appInfo(at url: URL, running: Bool) -> AppInfo? {
     guard let bundle = Bundle(url: url), let id = bundle.bundleIdentifier else { return nil }
     let name = bundle.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String
         ?? bundle.object(forInfoDictionaryKey: "CFBundleName") as? String
         ?? url.deletingPathExtension().lastPathComponent
     return AppInfo(bundleId: id, name: name, running: running, playing: false, usingMic: false,
-                   category: category(ofAppAt: url), icon: iconPNG(NSWorkspace.shared.icon(forFile: url.path)))
+                   category: category(ofAppAt: url),
+                   icon: iconless.contains(id) ? nil : iconPNG(NSWorkspace.shared.icon(forFile: url.path)))
 }
 
 /// Running apps that use sound, then `alsoWanted` (the routed apps) even when they are not running.
@@ -166,7 +172,7 @@ func appsUsingSound(alsoWanted: [String]) -> [AppInfo] {
         guard alsoWanted.contains(id) || !owned.isEmpty else { return nil }
         return AppInfo(bundleId: id, name: name, running: true, playing: owned.contains(where: isPlaying),
                        usingMic: owned.contains(where: isUsingMic), category: category(ofAppAt: app.bundleURL),
-                       icon: iconPNG(app.icon))
+                       icon: iconless.contains(id) ? nil : iconPNG(app.icon))
     }
     for id in alsoWanted where !result.contains(where: { $0.bundleId == id }) {
         if let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: id),
@@ -190,6 +196,24 @@ func playbackTarget(of processes: [AudioObjectID]) -> (uid: String, left: Int, r
         return (uid, Int(pair[0]), Int(pair[1]))
     }
     return nil
+}
+
+/// Turns streams of one IO callback on or off. A stream that is off is never read from the
+/// hardware, so the GoXLR's 23 inputs cost nothing and the Mac does not count us as using the mic.
+func setStreamUsage(_ device: AudioObjectID, _ proc: AudioDeviceIOProcID, scope: AudioObjectPropertyScope, on: [Bool]) {
+    guard !on.isEmpty else { return }
+    let flagsOffset = MemoryLayout<AudioHardwareIOProcStreamUsage>.offset(of: \.mStreamIsOn) ?? 16
+    let size = flagsOffset + on.count * MemoryLayout<UInt32>.size
+    let raw = UnsafeMutableRawPointer.allocate(byteCount: max(size, MemoryLayout<AudioHardwareIOProcStreamUsage>.size),
+                                               alignment: MemoryLayout<AudioHardwareIOProcStreamUsage>.alignment)
+    defer { raw.deallocate() }
+    let usage = raw.bindMemory(to: AudioHardwareIOProcStreamUsage.self, capacity: 1)
+    usage.pointee.mIOProc = unsafeBitCast(proc, to: UnsafeMutableRawPointer.self)
+    usage.pointee.mNumberStreams = UInt32(on.count)
+    let flags = (raw + flagsOffset).assumingMemoryBound(to: UInt32.self)
+    for (i, isOn) in on.enumerated() { flags[i] = isOn ? 1 : 0 }
+    var addr = address(kAudioDevicePropertyIOProcStreamUsage, scope)
+    AudioObjectSetPropertyData(device, &addr, 0, nil, UInt32(size), raw)
 }
 
 // MARK: - Diagnostics
@@ -408,6 +432,12 @@ final class Route {
         guard status == 0, ioProc != nil else {
             stop()
             throw RouteError(message: "macOS refused the audio callback (error \(status))")
+        }
+        // Only the tap is read. The GoXLR's own inputs stay off, unless the probe wants the loopback.
+        if probe == nil, let ioProc {
+            let inputs = objectList(aggregate, kAudioDevicePropertyStreams, kAudioObjectPropertyScopeInput).count
+            setStreamUsage(aggregate, ioProc, scope: kAudioObjectPropertyScopeInput,
+                           on: (0..<inputs).map { $0 >= goxlrInputStreams })
         }
         status = AudioDeviceStart(aggregate, ioProc)
         guard status == 0 else {
@@ -630,7 +660,13 @@ func run() -> Never {
 }
 
 switch CommandLine.arguments.dropFirst().first {
-case "apps": emit(appsUsingSound(alsoWanted: Array(CommandLine.arguments.dropFirst(2))))
+case "apps":
+    var wanted = Array(CommandLine.arguments.dropFirst(2))
+    if wanted.first == "--no-icon", wanted.count > 1 {
+        iconless = Set(wanted[1].split(separator: ",").map(String.init))
+        wanted.removeFirst(2)
+    }
+    emit(appsUsingSound(alsoWanted: wanted))
 case "info":
     guard let path = CommandLine.arguments.dropFirst(2).first,
           let info = appInfo(at: URL(fileURLWithPath: path), running: false) else { exit(1) }

@@ -44,7 +44,11 @@ export const useDeviceStore = create<DeviceStoreState>()((set, get) => {
     busy: false,
     load: async () => {
       try {
-        set({ overview: await api.getOverview(), loadError: null })
+        const overview = await api.getOverview()
+        // The regular look usually finds nothing new. Keeping the same object then spares the
+        // whole board a re-render.
+        if (get().loadError === null && JSON.stringify(overview) === JSON.stringify(get().overview)) return
+        set({ overview, loadError: null })
       } catch (e) {
         set({ loadError: errorMessage(e) })
       }
