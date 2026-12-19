@@ -161,6 +161,19 @@
   }
 }
 
+@layer utilities {
+  /* A view switch: a quick fade, nothing moves. */
+  .view-in {
+    animation: view-in 140ms ease-out;
+  }
+}
+
+@keyframes view-in {
+  from {
+    opacity: 0;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

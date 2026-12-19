@@ -84,15 +84,21 @@ function Content() {
     )
   }
   if (!loaded) return null
-  if (view === 'mixer') return <Board />
+  // Both views fill the same frame and only fade in, so a switch never moves the window's edges.
   return (
-    <div className="-m-4 grid min-h-0 flex-1 grid-cols-2 items-start gap-6 overflow-y-auto p-4 max-[780px]:grid-cols-1">
-      <div className="flex flex-col gap-6">
-        <DeviceCard />
-        <DesignCard />
-        <ShowCard />
-      </div>
-      <SettingsCard />
+    <div key={view} className="view-in flex min-h-0 flex-1 flex-col">
+      {view === 'mixer' ? (
+        <Board />
+      ) : (
+        <div className="-m-4 grid min-h-0 flex-1 grid-cols-2 items-start gap-6 overflow-y-auto p-4 [scrollbar-gutter:stable] max-[780px]:grid-cols-1">
+          <div className="flex flex-col gap-6">
+            <DeviceCard />
+            <DesignCard />
+            <ShowCard />
+          </div>
+          <SettingsCard />
+        </div>
+      )}
     </div>
   )
 }
