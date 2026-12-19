@@ -35,7 +35,6 @@
   --color-success: #248a3d;
   --color-on-success: #ffffff;
   /* Green that reads as text on the ground and on a card. */
-  --color-success-ink: #1d6e33;
   --color-warning: #8f4a00;
   --color-danger: #c0362c;
 
@@ -87,7 +86,6 @@
   --color-on-danger: #1f0806;
   --color-success: #3ddc84;
   --color-on-success: #08160e;
-  --color-success-ink: #3ddc84;
   --color-view-on: #f2f2f4;
   --color-on-view: #151517;
   --shadow-card: none;
@@ -118,14 +116,12 @@
     --color-on-danger: #1f0806;
     --color-success: #3ddc84;
     --color-on-success: #08160e;
-    --color-success-ink: #3ddc84;
     --color-view-on: #f2f2f4;
     --color-on-view: #151517;
     --shadow-card: none;
   --color-view-on: #f2f2f4;
   --color-on-view: #151517;
   --shadow-card: none;
-  --color-success-ink: #3ddc84;
   --color-view-on: #f2f2f4;
   --color-on-view: #151517;
   --shadow-card: none;
