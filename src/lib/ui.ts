@@ -37,12 +37,14 @@ export const pill =
   'inline-flex h-6 min-w-0 items-center gap-2 rounded-full bg-solid px-2.5 text-caption font-medium text-ink shadow-float'
 
 /** One choice out of a few, all visible: the view switch. */
-export const segmented = 'inline-flex shrink-0 rounded-control bg-raised p-0.5'
+export const segmented = 'relative inline-grid shrink-0 rounded-control bg-raised p-0.5'
 export const segment =
-  'h-6 min-w-14 rounded-[6px] px-3 text-caption font-medium transition-colors disabled:pointer-events-none'
-export const segmentOn = 'bg-solid text-ink shadow-float'
+  'relative h-6 min-w-14 rounded-[6px] px-3 text-caption font-medium transition-colors disabled:pointer-events-none'
+/** The selection, drawn under the labels. It slides; it does not jump. */
+export const segmentThumb = 'absolute top-0.5 bottom-0.5 left-0.5 rounded-[6px] transition-transform duration-150 ease-out'
+export const segmentOn = 'bg-solid shadow-float'
 /** The default choice, selected: present but quiet, so real choices stand out down a list. */
-export const segmentOnQuiet = 'bg-raised text-ink'
+export const segmentOnQuiet = 'bg-raised'
 export const segmentOff = 'text-ink-muted hover:text-ink'
 
 /** On or off, applied at once. */
