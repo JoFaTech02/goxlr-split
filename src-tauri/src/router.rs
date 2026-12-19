@@ -3,6 +3,7 @@
 //! It only runs while at least one app is routed, and it exits by itself when
 //! its stdin closes, so it cannot outlive this app.
 
+use std::collections::HashMap;
 use std::io::{BufRead, BufReader, Write};
 use std::path::PathBuf;
 use std::process::{Child, ChildStdin, Command, Stdio};
@@ -116,6 +117,21 @@ pub fn rules_from(routes: &[Route]) -> Vec<Rule> {
         .collect()
 }
 
+/// Keeps the icons that came with `apps` and gives the cached ones to those that came without.
+fn fill_icons(apps: Vec<AudioApp>, icons: &mut HashMap<String, String>) -> Vec<AudioApp> {
+    apps.into_iter()
+        .map(|mut app| {
+            match &app.icon {
+                Some(icon) => {
+                    icons.insert(app.bundle_id.clone(), icon.clone());
+                }
+                None => app.icon = icons.get(&app.bundle_id).cloned(),
+            }
+            app
+        })
+        .collect()
+}
+
 pub fn parse_report(line: &str) -> Option<Report> {
     match serde_json::from_str::<EngineMessage>(line).ok()? {
         EngineMessage::State { rules } => Some(Report::State(rules)),
@@ -134,6 +150,8 @@ pub struct Router {
     states: Arc<Mutex<Vec<RuleState>>>,
     /// Whether anyone is looking. Remembered so an engine started later is told too.
     meters: Mutex<bool>,
+    /// App icons by bundle ID. An icon is drawn once, not on every look at the running apps.
+    icons: Mutex<HashMap<String, String>>,
 }
 
 impl Router {
@@ -153,6 +171,7 @@ impl Router {
             engine: Mutex::new(None),
             states: Arc::new(Mutex::new(Vec::new())),
             meters: Mutex::new(false),
+            icons: Mutex::new(HashMap::new()),
         }
     }
 
@@ -182,13 +201,22 @@ impl Router {
     /// Asks a short-lived engine which running apps use sound. `wanted` are
     /// bundle IDs to include whether or not they are running: the routed apps.
     pub fn list_apps(&self, wanted: &[String]) -> Vec<AudioApp> {
-        Command::new(&self.engine_path)
-            .arg("apps")
+        let Ok(mut icons) = self.icons.lock() else {
+            return Vec::new();
+        };
+        let mut command = Command::new(&self.engine_path);
+        command.arg("apps");
+        if !icons.is_empty() {
+            let known: Vec<&str> = icons.keys().map(String::as_str).collect();
+            command.arg("--no-icon").arg(known.join(","));
+        }
+        let apps: Vec<AudioApp> = command
             .args(wanted)
             .output()
             .ok()
             .and_then(|output| serde_json::from_slice(&output.stdout).ok())
-            .unwrap_or_default()
+            .unwrap_or_default();
+        fill_icons(apps, &mut icons)
     }
 
     /// Describes the app bundle at `path`, or None when it is not an app.
@@ -375,6 +403,19 @@ mod tests {
         };
         assert_eq!(levels[0].bundle_id, "com.spotify.client");
         assert!((levels[0].level - 0.42).abs() < f32::EPSILON);
+    }
+
+    #[test]
+    fn an_icon_is_kept_once_and_handed_back_later() {
+        let mut icons = HashMap::new();
+        let with_icon: AudioApp =
+            serde_json::from_str(r#"{"bundleId":"a","name":"A","icon":"aGk="}"#).unwrap();
+        let without: AudioApp = serde_json::from_str(r#"{"bundleId":"a","name":"A"}"#).unwrap();
+        let stranger: AudioApp = serde_json::from_str(r#"{"bundleId":"b","name":"B"}"#).unwrap();
+        fill_icons(vec![with_icon], &mut icons);
+        let later = fill_icons(vec![without, stranger], &mut icons);
+        assert_eq!(later[0].icon.as_deref(), Some("aGk="));
+        assert_eq!(later[1].icon, None);
     }
 
     #[test]
