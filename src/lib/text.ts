@@ -77,22 +77,12 @@ export const volumeText = (volume: number) => `${volume}%`
 export const MIC_WRONG_HINT = 'Others may hear your music. Turn on the defaults in Setup.'
 export const MIC_NONE = 'nothing'
 
-// Devices
-export const DEVICES = 'Devices'
-export const OUTPUTS = 'Outputs'
-export const INPUTS = 'Inputs'
-export const DEVICES_READY = 'All set up'
 export const devicesNeedAttention = (n: number) => (n === 1 ? '1 device needs attention' : `${n} devices need attention`)
-export const DEVICES_OFFLINE = 'Plug in the GoXLR and switch it on'
-export const DEVICES_HINT =
-  'GoXLR Split adds a sound device to your Mac for each GoXLR channel, so apps can pick one. Remove takes them away again.'
 export const DEVICES_PROBLEM = 'Needs attention:'
 export const REMOVE = 'Remove'
 export const removeConfirm = (n: number) => `Remove all ${n}?`
 export const STATUS_REMOVED = 'Removed. "Keep devices in place" is now off.'
 
-// Settings
-export const SETTINGS = 'Settings'
 export const KEEP = 'Keep devices in place'
 export const KEEP_HINT = 'Puts them back when the GoXLR is plugged in.'
 export const DEFAULTS = 'Use System and Chat Mic as the Mac\'s defaults'
@@ -138,3 +128,35 @@ export const deviceTitle = (d: SplitDevice, goxlr: string | null) => {
   const problem = STATE_TEXT[d.state]
   return problem ? `${name}, ${channels} - ${problem}` : `${name}, ${channels}`
 }
+
+// Setup steps
+export const SETUP_TITLE = 'Set up GoXLR Split'
+export const SETUP_LEAD = 'Four steps. Each one can be undone later in Setup.'
+export const STEP_GOXLR = 'Find the GoXLR'
+export const stepGoxlrDone = (name: string, utility: boolean) =>
+  utility ? `Done: ${name} is connected, and the GoXLR Utility is running.` : `Done: ${name} is connected. Open the GoXLR Utility to see fader names.`
+export const STEP_GOXLR_TODO = 'Plug in the GoXLR and switch it on.'
+export const STEP_DEVICES = 'Create the GoXLR sound devices'
+export const STEP_DEVICES_DONE = 'Done: System, Game, Chat, Music, Sample, Stream Mix, Chat Mic and Sampler.'
+export const STEP_DEVICES_TODO = 'One for each GoXLR channel, as on Windows, so apps can pick one.'
+export const STEP_DEFAULTS = 'Use them on the Mac'
+export const STEP_DEFAULTS_DONE = 'Done: Mac sound plays on System, and calls hear Chat Mic.'
+export const STEP_DEFAULTS_TODO = 'Mac sound goes to System. Calls hear Chat Mic.'
+export const USE_THEM = 'Use them'
+export const STEP_APP = 'Put your first app on a fader'
+export const stepAppDone = (name: string, channel: string) => `Done: ${name} plays on ${channel}.`
+export const STEP_APP_TODO = 'For example Spotify on Music.'
+export const OPEN_MIXER = 'Open the mixer'
+export const FINISH = 'Done'
+export const SETUP_AGAIN = 'Run setup again'
+export const SETUP_OK = 'Set up and working'
+export const setupOkLine = (devices: number) =>
+  `${devices} GoXLR devices on this Mac. Mac sound plays on System, calls hear Chat Mic.`
+// Setup groups
+export const GROUP_DEVICES = 'Devices'
+export const GROUP_APPS = 'Apps'
+export const GROUP_APP = 'GoXLR Split'
+export const REMOVE_TITLE = 'Remove the devices'
+export const removeHint = (n: number) => `Takes all ${n} away again.`
+export const SHOW_IN_HINT = 'Where GoXLR Split lives.'
+export const UNDO = 'Undo'

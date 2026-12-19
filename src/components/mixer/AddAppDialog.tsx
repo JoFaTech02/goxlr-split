@@ -15,6 +15,7 @@ import {
   WHICH_APP,
   faderChoice,
   statusRouted,
+  UNDO,
 } from '../../lib/text'
 import type { MixerChannel, PickedApp } from '../../lib/types'
 import { btnIcon, btnSecondary, choice, dialog, hint, scrim } from '../../lib/ui'
@@ -75,7 +76,14 @@ function Sheet({ outputs, first }: { outputs: MixerChannel[]; first: PickedApp |
       if (!app) return
       try {
         await setAppChannel(app.bundleId, app.name, channel)
-        setStatus({ kind: 'ok', text: statusRouted(app.name, channel) })
+        setStatus({
+          kind: 'ok',
+          text: statusRouted(app.name, channel),
+          action: {
+            label: UNDO,
+            run: () => void setAppChannel(app.bundleId, app.name, SYSTEM).catch(e => setStatus({ kind: 'error', text: errorMessage(e) })),
+          },
+        })
         close()
       } catch (e) {
         setStatus({ kind: 'error', text: errorMessage(e) })

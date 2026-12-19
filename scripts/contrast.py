@@ -3,9 +3,9 @@
 
     python3 scripts/contrast.py
 
-Text needs 4.5:1 (AA). Parts of controls that must be seen, like a switch track, need 3:1.
-Panels are see-through, so each is composited over the ground it really sits on, and the
-light theme is checked over its most saturated backdrop pool as well as over plain grey.
+Text needs 4.5:1 (AA). Shapes that must be seen need 3:1: a switch, a level against its
+track, a filled done or error mark. A card's edge is drawn in its own colour, so it is
+checked against the ground at 1.9:1, the most a quiet outline can carry without shouting.
 """
 import re, sys, pathlib
 
@@ -48,26 +48,36 @@ def check(theme, name, fg, bg, need):
     failures += not ok
     print(f"  {'ok  ' if ok else 'FAIL'} {r:5.2f}:1  (needs {need})  {name}")
 
-for title, t, grounds in (("LIGHT", light, {"grey": None, "pastel pool": "backdrop-a"}), ("DARK", dark, {"ground": None})):
+for title, t in (("LIGHT", light), ("DARK", dark)):
     print(title)
-    canvas = rgba(t["color-canvas"])
-    for ground_name, pool in grounds.items():
-        ground = over(rgba(t[pool]), canvas) if pool else canvas
-        panel = over(rgba(t["color-surface"]), ground)      # a strip or card
-        chip = over(rgba(t["color-solid"]), panel)           # an app chip, the pill, a dialog
-        well = over(rgba(t["color-raised"]), chip)           # a hovered row, the view switch
-        print(f" over {ground_name}:")
-        for ink in ("ink", "ink-muted", "ink-faint"):
-            check(title, f"{ink} on a panel", rgba(t[f"color-{ink}"]), panel, 4.5)
-            check(title, f"{ink} on a chip or dialog", rgba(t[f"color-{ink}"]), chip, 4.5)
-        check(title, "ink-muted on a hovered row", rgba(t["color-ink-muted"]), well, 4.5)
-        check(title, "ink-faint on the ground (footer hint)", rgba(t["color-ink-faint"]), ground, 4.5)
-        check(title, "warning text on a panel", rgba(t["color-warning"]), panel, 4.5)
-        check(title, "accent text on a chip (Yes, links)", rgba(t["color-accent"]), chip, 4.5)
-        check(title, "text on the accent (main button)", rgba(t["color-on-accent"]), rgba(t["color-accent"]), 4.5)
-        check(title, "text on danger (confirm remove)", rgba(t["color-on-danger"]), rgba(t["color-danger"]), 4.5)
-        check(title, "switch, on, against its row", rgba(t["color-success"]), chip, 3.0)
-        check(title, "level bar against its track", rgba(t["color-accent"]), over(rgba(t["color-raised"]), panel), 3.0)
+    c = lambda name: rgba(t[f"color-{name}"])
+    ground, card, bar, chip = c("canvas"), c("surface"), c("bar"), c("raised-soft")
+    for ink in ("ink", "ink-muted", "ink-faint"):
+        check(title, f"{ink} on a card", c(ink), card, 4.5)
+        check(title, f"{ink} on an app chip", c(ink), chip, 4.5)
+        check(title, f"{ink} on the ground", c(ink), ground, 4.5)
+    check(title, "ink-muted on the top bar", c("ink-muted"), bar, 4.5)
+    check(title, "ink-muted on a hovered row", c("ink-muted"), c("raised"), 4.5)
+    check(title, "selected view text", c("on-view"), c("view-on"), 4.5)
+    check(title, "main button text on ink", c("on-ink"), c("ink"), 4.5)
+    check(title, "green done text on a card", c("success-ink"), card, 4.5)
+    check(title, "green done text on the ground", c("success-ink"), ground, 4.5)
+    check(title, "warning text on a card", c("warning"), card, 4.5)
+    check(title, "accent text on a chip (Yes, links)", c("accent"), chip, 4.5)
+    check(title, "text on danger (confirm remove)", c("on-danger"), c("danger"), 4.5)
+    tint = lambda name, a: over(c(name)[:3] + (a,), card)
+    check(title, "Remove text on its red hover", c("danger"), tint("danger", 0.08), 4.5)
+    check(title, "Run setup again text on its blue hover", c("accent"), tint("accent", 0.08), 4.5)
+    check(title, "card edge against the ground", c("edge"), ground, 1.9)
+    check(title, "selected view against its track", c("view-on"), c("raised"), 1.2)
+    check(title, "switch off against its card", c("switch-off"), card, 3.0)
+    check(title, "switch on against its card", c("success"), card, 3.0)
+    check(title, "done mark against its card", c("success"), card, 3.0)
+    check(title, "check inside the done mark", c("on-success"), c("success"), 3.0)
+    check(title, "error mark against its card", c("danger"), card, 3.0)
+    check(title, "level bar against its track", c("accent"), c("track"), 3.0)
+    check(title, "fader bar against its track", c("switch-off"), c("track"), 1.5)
+    check(title, "dashed drop outline on a card", c("switch-off"), card, 3.0)
 
 print(f"\n{failures} failing" if failures else "\nall pass")
 sys.exit(1 if failures else 0)

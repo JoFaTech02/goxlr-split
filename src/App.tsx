@@ -1,12 +1,9 @@
 import { CircleAlert } from 'lucide-react'
 import { useEffect } from 'react'
-import { DeviceCard } from './components/devices/DeviceCard'
 import { Header } from './components/layout/Header'
 import { Toast } from './components/layout/Toast'
 import { Board } from './components/mixer/Board'
-import { SettingsCard } from './components/settings/SettingsCard'
-import { DesignCard } from './components/settings/DesignCard'
-import { ShowCard } from './components/settings/ShowCard'
+import { SetupView } from './components/setup/SetupView'
 import { api } from './lib/api'
 import { MIC, hear, silence } from './lib/meters'
 import { RETRY } from './lib/text'
@@ -56,7 +53,7 @@ function App() {
   }, [load, setOverview, setMixer])
 
   return (
-    <div className="glass-backdrop relative flex h-full min-h-0 flex-col text-ink select-none">
+    <div className="relative flex bg-canvas h-full min-h-0 flex-col text-ink select-none">
       <Header />
       <main className="flex min-h-0 flex-1 flex-col p-4">
         <Content />
@@ -84,15 +81,10 @@ function Content() {
     )
   }
   if (!loaded) return null
-  if (view === 'mixer') return <Board />
+  // Both views fill the same frame and only fade in, so a switch never moves the window's edges.
   return (
-    <div className="-m-4 grid min-h-0 flex-1 grid-cols-2 items-start gap-6 overflow-y-auto p-4 max-[780px]:grid-cols-1">
-      <div className="flex flex-col gap-6">
-        <DeviceCard />
-        <DesignCard />
-        <ShowCard />
-      </div>
-      <SettingsCard />
+    <div key={view} className="view-in flex min-h-0 flex-1 flex-col">
+      {view === 'mixer' ? <Board /> : <SetupView />}
     </div>
   )
 }

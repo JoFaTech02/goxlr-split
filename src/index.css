@@ -1,40 +1,44 @@
 @import "tailwindcss";
 
 /*
-  Glass. Frosted white panels over a soft pastel backdrop: light by default, because
-  it gives the best contrast. One accent colour, and soft shadows that lift the panels
-  off the backdrop. A dark variant follows below.
+  Mac light. The cool greys of Apple's own apps: a light grey window, white cards with a
+  thin edge and a soft shadow, near-black text, and blue only where sound is moving. No
+  glass and no gradients. A dark version follows below.
 */
 
 @theme {
-  /* Surfaces. Panels are see-through white, so the backdrop tints them. */
-  --color-canvas: #eef0f4;                     /* fallback under the backdrop, and the fill of wells */
-  --color-surface: rgb(255 255 255 / 0.66);    /* panels, strips */
-  --color-solid: #ffffff;                      /* things that float: chips, menus, the status pill, toasts */
-  --color-raised: rgb(118 118 128 / 0.12);     /* hover, wells, meter tracks */
-  --color-raised-soft: rgb(118 118 128 / 0.07);
-  --color-line: rgb(0 0 0 / 0.09);             /* dividers */
-  --color-edge: rgb(255 255 255 / 0.9);        /* the bright rim on glass */
+  --color-canvas: #f5f5f7;                     /* the window behind the cards */
+  --color-bar: #ffffff;                        /* the top bar */
+  --color-surface: #ffffff;                    /* cards and strips */
+  --color-solid: #ffffff;                      /* things that float: menus, dialogs, messages */
+  --color-raised: #e8e8ed;                     /* hover, pressed, the track of a switch group */
+  --color-raised-soft: #f2f2f7;                /* an app on a strip, a group of rows inside a card */
+  --color-track: #e3e3e8;                      /* the empty part of a bar */
+  --color-switch-off: #8e8e93;                 /* 3.3:1 on a card */
+  --color-line: #e5e5ea;                       /* dividers inside a card */
+  --color-edge: #b2b2b8;                       /* the outline of a card; with its shadow it holds against the ground */
 
-  /* Text */
   --color-ink: #1d1d1f;
-  --color-ink-muted: #48484e;
-  /* Faint, but still text: 4.5:1 even over the deepest pool of the backdrop. */
-  --color-ink-faint: #5c5c63;
+  --color-ink-muted: #545458;
+  --color-ink-faint: #6e6e73;
+  /* Text on an ink-filled control, such as the main button. */
+  --color-on-ink: #ffffff;
+  /* The selected view: white and raised in light, as macOS draws it; ink-filled in dark. */
+  --color-view-on: #ffffff;
+  --color-on-view: #1d1d1f;
 
-  /* The one accent: selection, live levels, the main action */
-  /* Apple's system blue is too light for white text on it (4.0:1). This passes both ways. */
-  --color-accent: #0062cc;
-  /* What is written on top of the accent and the danger colour. */
+  /* The one accent: live levels and links. */
+  --color-accent: #0066cc;
   --color-on-accent: #ffffff;
   --color-on-danger: #ffffff;
 
-  /* Status. Darkened from Apple's system colours so they hold as text on white. */
-  --color-success: #1f9d45;
+  --color-success: #248a3d;
+  --color-on-success: #ffffff;
+  /* Green that reads as text on the ground and on a card. */
+  --color-success-ink: #1d6e33;
   --color-warning: #8f4a00;
-  --color-danger: #d12f26;
+  --color-danger: #c0362c;
 
-  /* Type */
   --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", ui-sans-serif, system-ui, sans-serif;
   --font-mono: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, monospace;
 
@@ -48,75 +52,86 @@
   --text-heading: 1.375rem;
   --text-heading--line-height: 1.75rem;
 
-  /* Shape. Radius grows with the size of the thing; glass wants it a little rounder. */
-  --radius-control: 8px;
-  --radius-panel: 14px;
-  --radius-dialog: 16px;
+  --radius-control: 6px;
+  --radius-panel: 12px;
+  --radius-dialog: 14px;
 
-  /* Shadows. Soft and low, as if the panels float just off the backdrop. */
-  --shadow-glass: 0 8px 24px -14px rgb(30 40 80 / 0.35);
-  --shadow-float: 0 1px 2px rgb(0 0 0 / 0.08), 0 4px 14px -6px rgb(30 40 80 / 0.25);
+  /* Cards lift a little off the window. Things that float lift further. */
+  --shadow-card: 0 1px 2px rgb(0 0 0 / 0.06), 0 2px 8px -4px rgb(0 0 0 / 0.08);
+  --shadow-view: 0 1px 2px rgb(0 0 0 / 0.18);
+  --shadow-float: 0 1px 2px rgb(0 0 0 / 0.08), 0 12px 28px -12px rgb(0 0 0 / 0.3);
 }
 
 :root {
   color-scheme: light;
-  /* The three pools of colour behind the glass. */
-  --backdrop-a: #c9d8ff;
-  --backdrop-b: #ffd9ec;
-  --backdrop-c: #d8f5e6;
 }
 
-/* Dark glass: a dark grey rather than black, with only a hint of glow. Text is white and 85% white,
-   and panels and chips are clearly lifted from a darker ground, so everything keeps its contrast. */
 [data-theme="dark"] {
   color-scheme: dark;
-  --color-canvas: #16161b;
-  --color-surface: rgb(255 255 255 / 0.1);
-  --color-solid: #3d3d49;
-  --color-raised: rgb(255 255 255 / 0.16);
-  --color-raised-soft: rgb(255 255 255 / 0.09);
-  --color-line: rgb(255 255 255 / 0.17);
-  --color-edge: rgb(255 255 255 / 0.22);
-  --color-ink: #ffffff;
-  --color-ink-muted: #d8d8e0;
-  --color-ink-faint: #a9a9b6;
-  --color-accent: #6db5ff;
-  --color-on-accent: #071321;
+  --color-canvas: #151517;
+  --color-bar: #1b1b1e;
+  --color-surface: #1f1f23;
+  --color-solid: #2a2a2f;
+  --color-raised: #313137;
+  --color-raised-soft: #27272c;
+  --color-track: #45454d;
+  --color-switch-off: #6c6c76;
+  --color-line: #303036;
+  --color-edge: #4a4a53;
+  --color-ink: #f2f2f4;
+  --color-ink-muted: #c6c6ce;
+  --color-ink-faint: #a2a2ac;
+  --color-on-ink: #151517;
+  --color-accent: #8aa8ff;
+  --color-on-accent: #0b1020;
   --color-on-danger: #1f0806;
-  --color-success: #30d158;
+  --color-success: #3ddc84;
+  --color-on-success: #08160e;
+  --color-success-ink: #3ddc84;
+  --color-view-on: #f2f2f4;
+  --color-on-view: #151517;
+  --shadow-card: none;
   --color-warning: #ffb340;
-  --color-danger: #ff8078;
-  --shadow-glass: 0 10px 30px -16px rgb(0 0 0 / 0.7);
-  --shadow-float: 0 1px 2px rgb(0 0 0 / 0.35), 0 6px 16px -8px rgb(0 0 0 / 0.6);
-  --backdrop-a: rgb(88 86 214 / 0.2);
-  --backdrop-b: rgb(191 90 242 / 0.14);
-  --backdrop-c: rgb(10 132 255 / 0.13);
+  --color-danger: #ff7a70;
+  --shadow-float: 0 1px 2px rgb(0 0 0 / 0.4), 0 12px 28px -12px rgb(0 0 0 / 0.8);
 }
 
 @media (prefers-color-scheme: dark) {
   [data-theme="system"] {
-  color-scheme: dark;
-    --color-canvas: #16161b;
-    --color-surface: rgb(255 255 255 / 0.1);
-    --color-solid: #3d3d49;
-    --color-raised: rgb(255 255 255 / 0.16);
-    --color-raised-soft: rgb(255 255 255 / 0.09);
-    --color-line: rgb(255 255 255 / 0.17);
-    --color-edge: rgb(255 255 255 / 0.22);
-    --color-ink: #ffffff;
-    --color-ink-muted: #d8d8e0;
-    --color-ink-faint: #a9a9b6;
-    --color-accent: #6db5ff;
-  --color-on-accent: #071321;
-  --color-on-danger: #1f0806;
-    --color-success: #30d158;
+    color-scheme: dark;
+    --color-canvas: #151517;
+    --color-bar: #1b1b1e;
+    --color-surface: #1f1f23;
+    --color-solid: #2a2a2f;
+    --color-raised: #313137;
+    --color-raised-soft: #27272c;
+    --color-track: #45454d;
+    --color-switch-off: #6c6c76;
+    --color-line: #303036;
+    --color-edge: #4a4a53;
+    --color-ink: #f2f2f4;
+    --color-ink-muted: #c6c6ce;
+    --color-ink-faint: #a2a2ac;
+    --color-on-ink: #151517;
+    --color-accent: #8aa8ff;
+    --color-on-accent: #0b1020;
+    --color-on-danger: #1f0806;
+    --color-success: #3ddc84;
+    --color-on-success: #08160e;
+    --color-success-ink: #3ddc84;
+    --color-view-on: #f2f2f4;
+    --color-on-view: #151517;
+    --shadow-card: none;
+  --color-view-on: #f2f2f4;
+  --color-on-view: #151517;
+  --shadow-card: none;
+  --color-success-ink: #3ddc84;
+  --color-view-on: #f2f2f4;
+  --color-on-view: #151517;
+  --shadow-card: none;
     --color-warning: #ffb340;
-    --color-danger: #ff8078;
-    --shadow-glass: 0 10px 30px -16px rgb(0 0 0 / 0.7);
-    --shadow-float: 0 1px 2px rgb(0 0 0 / 0.35), 0 6px 16px -8px rgb(0 0 0 / 0.6);
-    --backdrop-a: rgb(88 86 214 / 0.2);
-    --backdrop-b: rgb(191 90 242 / 0.14);
-    --backdrop-c: rgb(10 132 255 / 0.13);
+    --color-danger: #ff7a70;
+    --shadow-float: 0 1px 2px rgb(0 0 0 / 0.4), 0 12px 28px -12px rgb(0 0 0 / 0.8);
   }
 }
 
@@ -150,14 +165,27 @@
   }
 }
 
-@layer components {
-  /* What the glass sits on: three soft pools of colour on a cool grey. */
-  .glass-backdrop {
-    background:
-      radial-gradient(60% 55% at 10% 0%, var(--backdrop-a) 0%, transparent 70%),
-      radial-gradient(60% 60% at 95% 6%, var(--backdrop-b) 0%, transparent 70%),
-      radial-gradient(75% 70% at 50% 112%, var(--backdrop-c) 0%, transparent 70%),
-      var(--color-canvas);
+@layer utilities {
+  /* A view switch: a quick fade, nothing moves. */
+  .view-in {
+    animation: view-in 140ms ease-out;
+  }
+  /* A message slides a few pixels down as it fades in. */
+  .toast-in {
+    animation: toast-in 160ms ease-out;
+  }
+}
+
+@keyframes toast-in {
+  from {
+    opacity: 0;
+    transform: translateY(-6px);
+  }
+}
+
+@keyframes view-in {
+  from {
+    opacity: 0;
   }
 }
 
