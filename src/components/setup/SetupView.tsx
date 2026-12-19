@@ -42,7 +42,7 @@ import {
   setupOkLine,
 } from '../../lib/text'
 import type { Place, Theme } from '../../lib/types'
-import { btnDangerSmall, btnSecondary, btnSecondarySmall, chip, chipProblem, hint, panel } from '../../lib/ui'
+import { btnDangerSmall, btnRemoveSmall, btnRestart, btnSecondarySmall, chip, chipProblem, hint, panel } from '../../lib/ui'
 import { useAppStore } from '../../stores/appStore'
 import { useDeviceStore, useExistingCount } from '../../stores/deviceStore'
 import { Mark } from '../ui/Mark'
@@ -115,7 +115,7 @@ function StatusCard() {
           </div>
         )}
       </div>
-      <button type="button" className={`${btnSecondary} shrink-0`} onClick={() => setSetupAgain(true)}>
+      <button type="button" className={`${btnRestart} shrink-0`} onClick={() => setSetupAgain(true)}>
         {SETUP_AGAIN}
       </button>
     </div>
@@ -222,7 +222,7 @@ function RemoveButton({ existing }: { existing: number }) {
   return (
     <button
       type="button"
-      className={`${confirming ? btnDangerSmall : btnSecondarySmall} shrink-0`}
+      className={`${confirming ? btnDangerSmall : btnRemoveSmall} shrink-0`}
       onClick={remove}
       disabled={busy}
     >

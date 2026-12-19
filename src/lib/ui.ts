@@ -14,6 +14,10 @@ export const btnPrimarySmall = `${BTN_SMALL} ${PRIMARY}`
 export const btnSecondary = `${BTN} ${SECONDARY}`
 export const btnSecondarySmall = `${BTN_SMALL} ${SECONDARY}`
 export const btnGhostSmall = `${BTN_SMALL} border border-edge text-ink hover:bg-raised-soft active:bg-raised`
+/** Remove, before it asks: calm at rest, a soft clean red under the pointer so it reads as a removal. */
+export const btnRemoveSmall = `${BTN_SMALL} border border-edge bg-solid text-ink hover:border-danger/45 hover:bg-danger/8 hover:text-danger active:bg-danger/15`
+/** An action that starts something over, such as Run setup again: a light blue under the pointer. */
+export const btnRestart = `${BTN} border border-edge bg-solid text-ink hover:border-accent/45 hover:bg-accent/8 hover:text-accent active:bg-accent/15`
 /** The second step of a removal: same place, now asking. */
 export const btnDangerSmall = `${BTN_SMALL} bg-danger text-on-danger hover:bg-danger/90 active:bg-danger/80`
 
