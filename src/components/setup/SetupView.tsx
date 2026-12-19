@@ -1,0 +1,346 @@
+import { Play, TriangleAlert } from 'lucide-react'
+import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react'
+import { api, errorMessage } from '../../lib/api'
+import {
+  DEFAULTS,
+  DEFAULTS_HINT,
+  DESIGN,
+  DEVICES_PROBLEM,
+  GROUP_APP,
+  GROUP_APPS,
+  GROUP_DEVICES,
+  KEEP,
+  KEEP_HINT,
+  LIVE_LEVELS,
+  LIVE_LEVELS_HINT,
+  LOGIN,
+  LOGIN_HINT,
+  PLACE_NAMES,
+  QUIET,
+  QUIET_HINT,
+  REMOVE,
+  REMOVE_TITLE,
+  RUN_SHOW,
+  SETUP_AGAIN,
+  SETUP_OK,
+  SHOW,
+  SHOW_HINT,
+  SHOW_IN,
+  SHOW_IN_HINT,
+  SHOW_RUNNING,
+  STATUS_REMOVED,
+  STATUS_SHOW_DONE,
+  SUGGEST,
+  SUGGEST_HINT,
+  THEME,
+  THEME_NAMES,
+  defaultsNow,
+  deviceTitle,
+  devicesNeedAttention,
+  removeConfirm,
+  removeHint,
+  setupOkLine,
+} from '../../lib/text'
+import type { Place, Theme } from '../../lib/types'
+import { btnDangerSmall, btnSecondary, btnSecondarySmall, chip, chipProblem, hint, panel } from '../../lib/ui'
+import { useAppStore } from '../../stores/appStore'
+import { useDeviceStore, useExistingCount } from '../../stores/deviceStore'
+import { Mark } from '../ui/Mark'
+import { Segmented } from '../ui/Segmented'
+import { Switch } from '../ui/Switch'
+import { Steps } from './Steps'
+import { useSteps } from './useSteps'
+
+const THEMES = Object.keys(THEME_NAMES) as Theme[]
+const PLACES = Object.keys(PLACE_NAMES) as Place[]
+/** How long Remove keeps asking before it goes back to normal. */
+const CONFIRM_MS = 4000
+
+/** Setup: the steps until they are all done, then one status line and the settings. */
+export function SetupView() {
+  const steps = useSteps()
+  const again = useAppStore(s => s.setupAgain)
+  const showSteps = again || steps.some(s => !s.done)
+
+  return (
+    <div className="-m-4 min-h-0 flex-1 overflow-y-auto p-4 [scrollbar-gutter:stable]">
+      {showSteps ? (
+        <Steps />
+      ) : (
+        <div className="flex flex-col gap-5">
+          <StatusCard />
+          <div className="grid grid-cols-2 items-start gap-4 max-[780px]:grid-cols-1">
+            <div className="flex flex-col gap-4">
+              <DeviceGroup />
+              <AppsGroup />
+            </div>
+            <div className="flex flex-col gap-4">
+              <AppGroup />
+              <DesignGroup />
+              <ShowGroup />
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  )
+}
+
+function StatusCard() {
+  const devices = useDeviceStore(s => s.overview?.status.devices ?? [])
+  const goxlr = useDeviceStore(s => s.overview?.status.goxlr ?? null)
+  const setSetupAgain = useAppStore(s => s.setSetupAgain)
+  const problems = devices.filter(d => d.state !== 'ok' && d.state !== 'offline')
+  const healthy = devices.length - problems.length
+
+  return (
+    <div className={`${panel} flex items-center gap-3 px-4 py-3.5`}>
+      {problems.length === 0 ? (
+        <Mark kind="done" size="lg" />
+      ) : (
+        <TriangleAlert className="size-6 shrink-0 text-warning" strokeWidth={1.75} />
+      )}
+      <div className="min-w-0 flex-1">
+        <p className="text-body font-semibold">{problems.length === 0 ? SETUP_OK : devicesNeedAttention(problems.length)}</p>
+        {problems.length === 0 ? (
+          <p className="text-caption text-ink-muted">{setupOkLine(healthy)}</p>
+        ) : (
+          <div className="mt-1 flex flex-wrap items-center gap-1.5">
+            <span className="text-caption text-ink-muted">{DEVICES_PROBLEM}</span>
+            {problems.map(d => (
+              <span key={d.label} className={`${chip} ${chipProblem}`} title={deviceTitle(d, goxlr)}>
+                {d.label}
+              </span>
+            ))}
+          </div>
+        )}
+      </div>
+      <button type="button" className={`${btnSecondary} shrink-0`} onClick={() => setSetupAgain(true)}>
+        {SETUP_AGAIN}
+      </button>
+    </div>
+  )
+}
+
+function Group({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <section className="flex flex-col gap-1.5">
+      <h2 className="px-1 text-body font-semibold">{title}</h2>
+      <div className={`${panel} divide-y divide-line`}>{children}</div>
+    </section>
+  )
+}
+
+function Row({ id, title, description, children }: { id: string; title: string; description?: string; children: ReactNode }) {
+  return (
+    <div className="flex items-center gap-4 px-3.5 py-2.5">
+      <div className="flex min-w-0 flex-1 flex-col">
+        <span id={`${id}-label`} className="text-body font-medium">
+          {title}
+        </span>
+        {description && <span className={hint}>{description}</span>}
+      </div>
+      {children}
+    </div>
+  )
+}
+
+/** Saves one change and shows what went wrong, if anything did. */
+function useSave() {
+  const setStatus = useAppStore(s => s.setStatus)
+  return useCallback(
+    async (change: () => Promise<void>) => {
+      try {
+        await change()
+      } catch (e) {
+        setStatus({ kind: 'error', text: errorMessage(e) })
+      }
+    },
+    [setStatus],
+  )
+}
+
+function DeviceGroup() {
+  const keepDevices = useDeviceStore(s => s.overview?.keepDevices ?? false)
+  const useDefaults = useDeviceStore(s => s.overview?.useDefaults ?? false)
+  const defaultOutput = useDeviceStore(s => s.overview?.status.defaultOutput ?? null)
+  const defaultInput = useDeviceStore(s => s.overview?.status.defaultInput ?? null)
+  const defaultsAreOurs = useDeviceStore(s => s.overview?.status.defaultsAreOurs ?? false)
+  const busy = useDeviceStore(s => s.busy)
+  const setKeepDevices = useDeviceStore(s => s.setKeepDevices)
+  const setUseDefaults = useDeviceStore(s => s.setUseDefaults)
+  const existing = useExistingCount()
+  const save = useSave()
+
+  return (
+    <Group title={GROUP_DEVICES}>
+      <Row id="keep-devices" title={KEEP} description={KEEP_HINT}>
+        <Switch id="keep-devices" checked={keepDevices} disabled={busy} onChange={on => void save(() => setKeepDevices(on))} />
+      </Row>
+      <Row
+        id="use-defaults"
+        title={DEFAULTS}
+        // Once they match there is nothing to report, so the line goes back to explaining.
+        description={defaultsAreOurs ? DEFAULTS_HINT : `${DEFAULTS_HINT} ${defaultsNow(defaultOutput, defaultInput)}`}
+      >
+        <Switch id="use-defaults" checked={useDefaults} disabled={busy} onChange={on => void save(() => setUseDefaults(on))} />
+      </Row>
+      {existing > 0 && (
+        <Row id="remove" title={REMOVE_TITLE} description={removeHint(existing)}>
+          <RemoveButton existing={existing} />
+        </Row>
+      )}
+    </Group>
+  )
+}
+
+function RemoveButton({ existing }: { existing: number }) {
+  const busy = useDeviceStore(s => s.busy)
+  const removeDevices = useDeviceStore(s => s.removeDevices)
+  const setStatus = useAppStore(s => s.setStatus)
+  const [confirming, setConfirming] = useState(false)
+  const timer = useRef<number | undefined>(undefined)
+
+  useEffect(() => () => window.clearTimeout(timer.current), [])
+
+  const remove = useCallback(async () => {
+    window.clearTimeout(timer.current)
+    if (!confirming) {
+      setConfirming(true)
+      timer.current = window.setTimeout(() => setConfirming(false), CONFIRM_MS)
+      return
+    }
+    setConfirming(false)
+    try {
+      await removeDevices()
+      setStatus({ kind: 'ok', text: STATUS_REMOVED })
+    } catch (e) {
+      setStatus({ kind: 'error', text: errorMessage(e) })
+    }
+  }, [confirming, removeDevices, setStatus])
+
+  return (
+    <button
+      type="button"
+      className={`${confirming ? btnDangerSmall : btnSecondarySmall} shrink-0`}
+      onClick={remove}
+      disabled={busy}
+    >
+      {confirming ? removeConfirm(existing) : REMOVE}
+    </button>
+  )
+}
+
+function AppsGroup() {
+  const suggestions = useDeviceStore(s => s.overview?.suggestions ?? true)
+  const showQuietApps = useDeviceStore(s => s.overview?.showQuietApps ?? false)
+  const busy = useDeviceStore(s => s.busy)
+  const setSuggestions = useDeviceStore(s => s.setSuggestions)
+  const setShowQuietApps = useDeviceStore(s => s.setShowQuietApps)
+  const save = useSave()
+
+  return (
+    <Group title={GROUP_APPS}>
+      <Row id="suggestions" title={SUGGEST} description={SUGGEST_HINT}>
+        <Switch id="suggestions" checked={suggestions} disabled={busy} onChange={on => void save(() => setSuggestions(on))} />
+      </Row>
+      <Row id="show-quiet-apps" title={QUIET} description={QUIET_HINT}>
+        <Switch
+          id="show-quiet-apps"
+          checked={showQuietApps}
+          disabled={busy}
+          onChange={on => void save(() => setShowQuietApps(on))}
+        />
+      </Row>
+    </Group>
+  )
+}
+
+function AppGroup() {
+  const startAtLogin = useDeviceStore(s => s.overview?.startAtLogin ?? false)
+  const showIn = useDeviceStore(s => s.overview?.showIn ?? 'menu-bar')
+  const busy = useDeviceStore(s => s.busy)
+  const setStartAtLogin = useDeviceStore(s => s.setStartAtLogin)
+  const setShowIn = useDeviceStore(s => s.setShowIn)
+  const save = useSave()
+
+  return (
+    <Group title={GROUP_APP}>
+      <Row id="start-at-login" title={LOGIN} description={LOGIN_HINT}>
+        <Switch id="start-at-login" checked={startAtLogin} disabled={busy} onChange={on => void save(() => setStartAtLogin(on))} />
+      </Row>
+      <Row id="show-in" title={SHOW_IN} description={SHOW_IN_HINT}>
+        <Segmented
+          label={SHOW_IN}
+          options={PLACES.map(p => PLACE_NAMES[p])}
+          value={PLACE_NAMES[showIn]}
+          disabled={busy}
+          onChange={name => {
+            const place = PLACES.find(p => PLACE_NAMES[p] === name)
+            if (place) void save(() => setShowIn(place))
+          }}
+        />
+      </Row>
+    </Group>
+  )
+}
+
+function DesignGroup() {
+  const theme = useDeviceStore(s => s.overview?.theme ?? 'light')
+  const liveLevels = useDeviceStore(s => s.overview?.liveLevels ?? true)
+  const busy = useDeviceStore(s => s.busy)
+  const setDesign = useDeviceStore(s => s.setDesign)
+  const save = useSave()
+
+  return (
+    <Group title={DESIGN}>
+      <Row id="theme" title={THEME}>
+        <Segmented
+          label={THEME}
+          options={THEMES.map(t => THEME_NAMES[t])}
+          value={THEME_NAMES[theme]}
+          disabled={busy}
+          onChange={name => {
+            const next = THEMES.find(t => THEME_NAMES[t] === name)
+            if (next) void save(() => setDesign(next, liveLevels))
+          }}
+        />
+      </Row>
+      <Row id="live-levels" title={LIVE_LEVELS} description={LIVE_LEVELS_HINT}>
+        <Switch id="live-levels" checked={liveLevels} disabled={busy} onChange={on => void save(() => setDesign(theme, on))} />
+      </Row>
+    </Group>
+  )
+}
+
+function ShowGroup() {
+  const utilityOn = useDeviceStore(s => s.overview?.mixer.some(c => c.fader !== null) ?? false)
+  const setStatus = useAppStore(s => s.setStatus)
+  const setView = useAppStore(s => s.setView)
+  const [running, setRunning] = useState(false)
+
+  const run = useCallback(async () => {
+    setRunning(true)
+    // The board is where it can be watched.
+    setView('mixer')
+    try {
+      await api.runShow()
+      setStatus({ kind: 'ok', text: STATUS_SHOW_DONE })
+    } catch (e) {
+      setStatus({ kind: 'error', text: errorMessage(e) })
+    } finally {
+      setRunning(false)
+    }
+  }, [setStatus, setView])
+
+  return (
+    <Group title={SHOW}>
+      <Row id="show" title={SHOW_HINT}>
+        <button type="button" className={`${btnSecondarySmall} shrink-0`} onClick={run} disabled={running || !utilityOn}>
+          <Play className="size-3.5" strokeWidth={2} />
+          {running ? SHOW_RUNNING : RUN_SHOW}
+        </button>
+      </Row>
+    </Group>
+  )
+}

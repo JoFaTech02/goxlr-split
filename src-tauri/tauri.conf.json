@@ -21,7 +21,7 @@
         "titleBarStyle": "Overlay",
         "create": false,
         "dragDropEnabled": false,
-        "backgroundColor": "#eef0f4",
+        "backgroundColor": "#f6f5f2",
         "theme": "Light",
         "hiddenTitle": true,
         "trafficLightPosition": { "x": 20, "y": 24 }

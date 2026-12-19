@@ -55,7 +55,7 @@ export function Header() {
       data-tauri-drag-region
       // The window buttons are placed in the middle of this 44px bar (tauri.conf.json), so
       // everything here centres on the same line.
-      className="flex h-11 shrink-0 items-center gap-3 border-b border-line bg-solid/40 pr-4 pl-[92px]"
+      className="flex h-11 shrink-0 items-center gap-3 border-b border-edge bg-bar pr-4 pl-[92px]"
     >
       {loaded && (
         <span data-tauri-drag-region className={pill} role="status">
@@ -79,6 +79,7 @@ export function Header() {
         )}
         <Segmented
           label="View"
+          strong
           options={VIEWS.map(v => v.label)}
           value={VIEWS.find(v => v.id === view)?.label ?? VIEW_MIXER}
           onChange={label => setView(VIEWS.find(v => v.label === label)?.id ?? 'mixer')}

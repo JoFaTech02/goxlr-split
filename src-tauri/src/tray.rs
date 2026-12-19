@@ -29,9 +29,9 @@ const TEXT_NOT_FOUND: &str = "GoXLR not found";
 /// The mixer itself: faders, mutes and the routing table live there, not here.
 const UTILITY_APP: &str = "GoXLR Utility";
 
-/// The colour behind the transparent title bar. It must match the top of the page's backdrop.
-const LIGHT_BACKGROUND: (u8, u8, u8) = (238, 240, 244);
-const DARK_BACKGROUND: (u8, u8, u8) = (22, 22, 27);
+/// The colour behind the transparent title bar. It must match the page's top bar.
+const LIGHT_BACKGROUND: (u8, u8, u8) = (246, 245, 242);
+const DARK_BACKGROUND: (u8, u8, u8) = (27, 27, 30);
 
 /// What the menu last said, so an unchanged menu is left alone. Replacing it while
 /// the pointer is on its way to it is what once made the icon feel laggy.
