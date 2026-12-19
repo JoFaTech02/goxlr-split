@@ -30,8 +30,9 @@ export const chip =
   'inline-flex h-6 items-center gap-1 rounded-full border px-2 font-mono text-caption whitespace-nowrap'
 export const chipProblem = 'border-warning/50 bg-surface text-warning'
 
-/** Status: a coloured dot and a few words, straight on the bar. The dot carries the state. */
-export const pill = 'inline-flex h-6 min-w-0 items-center gap-2 text-caption font-medium text-ink'
+/** Status: a coloured dot and a few words in a box shaped like the bar's buttons. The dot carries the state. */
+export const pill =
+  'inline-flex h-7 min-w-0 items-center gap-2 rounded-control border border-edge bg-solid px-2.5 text-caption font-medium text-ink'
 
 /** One choice out of a few, all visible: the view switch. */
 export const segmented = 'relative inline-grid shrink-0 rounded-control bg-raised p-0.5'
