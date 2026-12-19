@@ -7,24 +7,22 @@ import {
   STEP_APP,
   STEP_APP_TODO,
   STEP_DEFAULTS,
-  STEP_DEFAULTS_DONE,
   STEP_DEFAULTS_TODO,
   STEP_DEVICES,
-  STEP_DEVICES_DONE,
   STEP_DEVICES_TODO,
   STEP_GOXLR,
   STEP_GOXLR_TODO,
+  STEP_GOXLR_UTILITY,
   SYSTEM,
   USE_THEM,
-  stepAppDone,
-  stepGoxlrDone,
 } from '../../lib/text'
 import { useAppStore } from '../../stores/appStore'
 import { useDeviceStore, useFixAction } from '../../stores/deviceStore'
 
 export type StepState = 'done' | 'now' | 'later'
 
-type Step = { title: string; line: string; done: boolean; action?: { label: string; run: () => void } }
+/** `line` explains an open step. A finished one keeps it only where it still reads true. */
+type Step = { title: string; line?: string; done: boolean; action?: { label: string; run: () => void } }
 
 /** What each step needs, read from the desk as it is now. */
 export function useSteps() {
@@ -47,22 +45,22 @@ export function useSteps() {
   const utilityOn = overview?.mixer.some(c => c.fader !== null) ?? false
   const routed = overview?.apps.find(a => a.channel !== SYSTEM)
   const steps: Step[] = [
-    { title: STEP_GOXLR, line: goxlr ? stepGoxlrDone(goxlr, utilityOn) : STEP_GOXLR_TODO, done: goxlr !== null },
+    { title: STEP_GOXLR, line: goxlr === null ? STEP_GOXLR_TODO : utilityOn ? undefined : STEP_GOXLR_UTILITY, done: goxlr !== null },
     {
       title: STEP_DEVICES,
-      line: fixAction ? STEP_DEVICES_TODO : STEP_DEVICES_DONE,
+      line: STEP_DEVICES_TODO,
       done: goxlr !== null && fixAction === null,
       action: { label: fixAction === 'repair' ? REPAIR : CREATE, run: attempt(createDevices) },
     },
     {
       title: STEP_DEFAULTS,
-      line: overview?.status.defaultsAreOurs ? STEP_DEFAULTS_DONE : STEP_DEFAULTS_TODO,
+      line: STEP_DEFAULTS_TODO,
       done: (overview?.useDefaults ?? false) && (overview?.status.defaultsAreOurs ?? false),
       action: { label: USE_THEM, run: attempt(() => setUseDefaults(true)) },
     },
     {
       title: STEP_APP,
-      line: routed ? stepAppDone(routed.name, routed.channel) : STEP_APP_TODO,
+      line: routed ? undefined : STEP_APP_TODO,
       done: routed !== undefined,
       action: {
         label: OPEN_MIXER,

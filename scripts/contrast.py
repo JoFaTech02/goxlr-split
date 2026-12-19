@@ -60,8 +60,6 @@ for title, t in (("LIGHT", light), ("DARK", dark)):
     check(title, "ink-muted on a hovered row", c("ink-muted"), c("raised"), 4.5)
     check(title, "selected view text", c("on-view"), c("view-on"), 4.5)
     check(title, "main button text on ink", c("on-ink"), c("ink"), 4.5)
-    check(title, "green done text on a card", c("success-ink"), card, 4.5)
-    check(title, "green done text on the ground", c("success-ink"), ground, 4.5)
     check(title, "warning text on a card", c("warning"), card, 4.5)
     check(title, "accent text on a chip (Yes, links)", c("accent"), chip, 4.5)
     check(title, "text on danger (confirm remove)", c("on-danger"), c("danger"), 4.5)
