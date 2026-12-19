@@ -23,9 +23,6 @@ const VIEWS: { id: View; label: string }[] = [
   { id: 'setup', label: VIEW_SETUP },
 ]
 
-/** Centres a 24px-high item on the 20px line the window buttons sit on. */
-const ON_BUTTON_LINE = 'mt-2'
-
 export function Header() {
   const goxlr = useDeviceStore(s => s.overview?.status.goxlr ?? null)
   const loaded = useDeviceStore(s => s.overview !== null)
@@ -56,17 +53,19 @@ export function Header() {
   return (
     <header
       data-tauri-drag-region
-      className="flex h-[50px] shrink-0 items-start gap-3 border-b border-line bg-solid/40 pr-4 pl-[92px]"
+      // The window buttons are placed in the middle of this 44px bar (tauri.conf.json), so
+      // everything here centres on the same line.
+      className="flex h-11 shrink-0 items-center gap-3 border-b border-line bg-solid/40 pr-4 pl-[92px]"
     >
       {loaded && (
-        <span data-tauri-drag-region className={`${pill} ${ON_BUTTON_LINE}`} role="status">
+        <span data-tauri-drag-region className={pill} role="status">
           <span className={`size-2 shrink-0 rounded-full ${goxlr ? 'bg-success' : 'bg-warning'}`} />
           <span data-tauri-drag-region className="truncate">
             {goxlr ? goxlrConnected(goxlr) : GOXLR_NOT_FOUND}
           </span>
         </span>
       )}
-      <div data-tauri-drag-region className="ml-auto flex h-10 shrink-0 items-center gap-3">
+      <div data-tauri-drag-region className="ml-auto flex shrink-0 items-center gap-2">
         {fixAction && (
           <button type="button" className={btnPrimarySmall} onClick={fix} disabled={busy}>
             {fixAction === 'repair' ? REPAIR : CREATE}

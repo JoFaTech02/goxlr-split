@@ -19,7 +19,7 @@ export function Toast() {
   // In the empty middle of the top bar, level with the status pill. It used to float over the
   // bottom of the cards, where it covered the very thing that had just changed.
   return (
-    <div className="pointer-events-none absolute inset-x-0 top-2 z-10 flex justify-center px-40">
+    <div className="pointer-events-none absolute inset-x-0 top-2.5 z-10 flex justify-center px-40">
       <div
         role="status"
         title={status.text}

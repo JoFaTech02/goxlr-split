@@ -23,7 +23,8 @@
         "dragDropEnabled": false,
         "backgroundColor": "#eef0f4",
         "theme": "Light",
-        "hiddenTitle": true
+        "hiddenTitle": true,
+        "trafficLightPosition": { "x": 20, "y": 24 }
       }
     ],
     "security": {
