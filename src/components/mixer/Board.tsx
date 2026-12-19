@@ -23,6 +23,7 @@ import {
   faderLabel,
   quietApps,
   statusRouted,
+  UNDO,
   volumeText,
 } from '../../lib/text'
 import type { AppRow, MixerChannel } from '../../lib/types'
@@ -70,7 +71,15 @@ export function Board() {
         await setAppChannel(app.bundleId, app.name, channel)
         // From here on the saved route carries it.
         removePendingApp(app.bundleId)
-        setStatus({ kind: 'ok', text: statusRouted(app.name, channel) })
+        const back = app.channel
+        setStatus({
+          kind: 'ok',
+          text: statusRouted(app.name, channel),
+          action: {
+            label: UNDO,
+            run: () => void setAppChannel(app.bundleId, app.name, back).catch(e => setStatus({ kind: 'error', text: errorMessage(e) })),
+          },
+        })
       } catch (e) {
         setStatus({ kind: 'error', text: errorMessage(e) })
       }
@@ -174,7 +183,7 @@ function StripHead({ channel, utilityOn, sources }: { channel: MixerChannel; uti
           {/* Two things in one track. Grey: where the fader is. Blue: the sound going through right now,
               drawn inside the grey because a fader at 40% cannot pass more than 40%. */}
           <div className={`${meterTrack} relative`}>
-            <div className={`${faderFill} bg-ink-faint/50`} style={{ width: `${channel.volume}%` }} />
+            <div className={`${faderFill} bg-switch-off`} style={{ width: `${channel.volume}%` }} />
             <div ref={level} className={`${levelFill} absolute inset-y-0 left-0`} style={{ width: '0%' }} />
           </div>
           <span className="w-10 shrink-0 text-right text-caption text-ink-muted tabular-nums">
@@ -305,7 +314,7 @@ function MicStrip({ channel, utilityOn }: { channel: MixerChannel; utilityOn: bo
         <div className="flex flex-col gap-1.5 px-0.5">
           <span className="text-caption font-medium text-ink-muted">{MIC_HEARD}</span>
           <div
-            className="flex min-h-9 items-center gap-2 rounded-control bg-solid/80 px-2.5 py-1 shadow-float"
+            className="flex min-h-9 items-center gap-2 rounded-[8px] border border-line bg-raised-soft px-2.5 py-1"
             title={input ?? undefined}
           >
             {isChatMic ? (
@@ -326,7 +335,7 @@ function MicStrip({ channel, utilityOn }: { channel: MixerChannel; utilityOn: bo
           <div className="mt-1 flex flex-col gap-2.5 px-0.5">
             <span className="text-caption font-medium text-ink-muted">{FRIENDS_HEAR}</span>
             {/* The same switches as in Setup: one row each, the name on the left. */}
-            <div className="flex flex-col divide-y divide-line rounded-control bg-solid/80 shadow-float">
+            <div className="flex flex-col divide-y divide-line rounded-[8px] border border-line bg-raised-soft">
               {FRIEND_SOURCES.map(source => (
                 <div key={source} className="flex h-11 items-center justify-between gap-3 px-3">
                   <span id={`friends-${source}-label`} className="text-body leading-[18px] font-medium">
