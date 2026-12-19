@@ -517,7 +517,7 @@ struct LevelsMessage: Codable {
 
 let meterInterval = 1.0 / 30
 
-struct RuleState: Codable {
+struct RuleState: Codable, Equatable {
     let bundleId: String
     /// True while the app's sound is being caught and replayed.
     let active: Bool
@@ -535,6 +535,10 @@ final class Engine {
     private var errors: [String: String] = [:]
     private var pending: DispatchWorkItem?
     private var meter: DispatchSourceTimer?
+    /// What the app was last told. Reconcile runs on every process change, and the app answers
+    /// each report by asking which apps use sound, which starts a process: an unchanged state
+    /// is not sent again, or the two would keep each other busy.
+    private var reported: [RuleState]?
 
     func set(rules: [Rule]) {
         self.rules = rules
@@ -611,6 +615,8 @@ final class Engine {
         let states = rules.map {
             RuleState(bundleId: $0.bundleId, active: routes[$0.bundleId] != nil, error: errors[$0.bundleId])
         }
+        guard states != reported else { return }
+        reported = states
         emit(StateMessage(rules: states))
     }
 }
