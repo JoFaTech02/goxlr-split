@@ -21,7 +21,7 @@ export const btnRestart = `${BTN} border border-edge bg-solid text-ink hover:bor
 /** The second step of a removal: same place, now asking. */
 export const btnDangerSmall = `${BTN_SMALL} bg-danger text-on-danger hover:bg-danger/90 active:bg-danger/80`
 
-/** A card: solid, with a thin edge and a soft shadow that lift it off the window. */
+/** A card: a step lighter than the window, with a quiet edge. */
 const CARD = 'border border-edge bg-surface shadow-card'
 export const panel = `rounded-panel ${CARD}`
 export const label = 'text-caption font-medium text-ink-muted'
@@ -29,7 +29,6 @@ export const hint = 'text-caption text-ink-faint'
 /** A list that cannot be used right now, dimmed like any disabled control. */
 export const dimmed = 'opacity-40'
 
-/** Small rounded tag for a device name. */
 export const chip =
   'inline-flex h-6 items-center gap-1 rounded-full border px-2 font-mono text-caption whitespace-nowrap'
 export const chipProblem = 'border-warning/50 bg-surface text-warning'
@@ -66,8 +65,7 @@ export const meterTrack = 'h-1.5 w-full overflow-hidden rounded-full bg-track'
 export const meterFill = 'h-full rounded-full bg-accent transition-[width] duration-100 ease-linear'
 /** Where the fader is. No easing: it follows a hand, and easing would read as lag. */
 export const faderFill = 'h-full rounded-full'
-/** The sound itself. A short ease, so it moves like a meter and not like a strobe. */
-/** Its width is written by the meter loop every frame. No CSS transition: that would only add lag. */
+/** The sound itself. The meter loop writes its width every frame, so no CSS transition: it would only add lag. */
 export const levelFill = 'rounded-full bg-accent'
 /** An output with nothing on it yet says what it is for. */
 export const dropHint =
@@ -76,7 +74,6 @@ export const dropHint =
 export const linkButton = 'rounded-[4px] text-caption font-medium text-accent underline-offset-2 hover:underline'
 export const linkButtonMuted = 'rounded-[4px] text-caption text-ink-muted underline-offset-2 hover:text-ink hover:underline'
 
-/** One channel of the board. */
 export const strip = `flex min-h-0 min-w-0 flex-col gap-3 rounded-panel ${CARD} p-3 transition-colors`
 /** A strip that would take the app being dragged. */
 export const stripTarget = 'border-accent bg-accent/5'
@@ -89,7 +86,6 @@ export const stripSub = 'truncate text-caption text-ink-faint'
 /** An app sitting on a strip: a small card of its own. Names wrap to two lines rather than clip. */
 export const appChip =
   'group flex min-h-9 w-full min-w-0 items-center gap-2 rounded-[8px] border border-line bg-raised-soft px-2 py-1 text-left transition-colors hover:border-edge hover:bg-raised active:bg-raised'
-/** Behind a dialog. */
 export const scrim = 'absolute inset-0 z-20 grid place-items-center overflow-y-auto bg-black/30 p-4'
 export const dialog = 'flex w-full max-w-md flex-col gap-4 rounded-dialog border border-edge bg-solid p-5 shadow-float'
 export const btnIcon =

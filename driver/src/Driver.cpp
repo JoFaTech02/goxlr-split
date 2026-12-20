@@ -1,9 +1,9 @@
 // Chat Mic (GoXLR): a two-channel mic with the GoXLR's Chat Mic on channels 1 and 2. It takes the
 // place of GoXLR Split's aggregate of that name, so there is only one Chat Mic to pick.
 //
-// Chat Mic (GoXLR) is an aggregate of the whole GoXLR that only marks channels 3-4 as its
-// stereo pair. Apps built on Chromium, Discord among them, ignore the mark and read channels
-// 1-2, which carry the Stream Mix. This device has nothing else on it.
+// That aggregate wraps the whole GoXLR and only marks channels 3-4 as its stereo pair. Apps
+// built on Chromium, Discord among them, ignore the mark and read channels 1-2, which carry
+// the Stream Mix. This device has nothing else on it.
 //
 // The engine copies the GoXLR's Chat Mic into a second, hidden device, the feed, that only it
 // opens. Both devices run on one shared clock, so a sound written to the feed for a moment in

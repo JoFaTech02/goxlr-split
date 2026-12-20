@@ -1,4 +1,4 @@
-// goxlr-route — the audio engine inside GoXLR Split.
+// goxlr-route: the audio engine inside GoXLR Split.
 //
 // Per-app routing, the way Windows offers it and macOS does not: catch one
 // app's sound with a CoreAudio process tap (which also mutes the original),
@@ -11,7 +11,7 @@
 //   goxlr-route info <path to .app>    print that one app, as JSON, and exit
 //   goxlr-route run    read {"rules":[...]} and {"meters":true} lines on stdin,
 //                      write {"rules":[...]} state lines and {"levels":[...]} meter lines on stdout.
-//                      While an app reads Chat Mic (GoXLR Split), also feed it the GoXLR's Chat Mic.
+//                      While an app reads Chat Mic (GoXLR), also feed it the GoXLR's Chat Mic.
 //
 // `run` exits when stdin closes, so it can never outlive the app that started
 // it. Its taps and devices are private to this process and vanish with it,
@@ -499,14 +499,14 @@ final class Route {
 
 // MARK: - The Chat Mic for apps that read only channels 1-2
 
-/// Chat Mic (GoXLR) wraps the whole GoXLR and only marks channels 3-4 as its pair; Discord and
+/// The Chat Mic aggregate wraps the whole GoXLR and only marks channels 3-4 as its pair; Discord and
 /// other Chromium apps read channels 1-2 anyway, which carry the Stream Mix. The Chat Mic driver
 /// adds a mic with nothing else on it. This copies the GoXLR's Chat Mic into the driver's hidden
 /// feed, and only while some app is reading that mic.
 let chatMicUID = "goxlr-split::ChatMic"
 let chatMicFeedUID = "goxlr-split::ChatMicFeed"
-/// 0-based channels of the GoXLR's input that carry the Chat Mic: inputs 3 and 4, as the split
-/// device Chat Mic (GoXLR) also picks them.
+/// 0-based channels of the GoXLR's input that carry the Chat Mic: inputs 3 and 4, as the Chat Mic
+/// aggregate also picks them.
 let goxlrChatMicChannels = (2, 3)
 
 /// Finds hidden devices too, which the device list leaves out.
@@ -628,7 +628,7 @@ final class MicCopy {
     }
 }
 
-/// Runs the copy while an app reads Chat Mic (GoXLR Split), and not otherwise.
+/// Runs the copy while an app reads Chat Mic (GoXLR), and not otherwise.
 final class ChatMic {
     private var copy: MicCopy?
     private var watched = AudioObjectID(kAudioObjectUnknown)

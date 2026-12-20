@@ -1,4 +1,4 @@
-//! The one setting the watcher needs, kept in a small JSON file.
+//! The user's settings, kept in a small JSON file.
 
 use std::fs;
 use std::io::ErrorKind;
