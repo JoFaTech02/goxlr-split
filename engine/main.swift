@@ -528,6 +528,9 @@ func isRunningSomewhere(_ device: AudioObjectID) -> Bool {
     return AudioObjectGetPropertyData(device, &addr, 0, nil, &size, &running) == 0 && running != 0
 }
 
+/// The chat mic copy's buffer, in frames.
+let micBufferFrames: UInt32 = 128
+
 /// One private device: the GoXLR as clock and source, the feed as output. Copies two channels.
 final class MicCopy {
     private var aggregate = AudioObjectID(kAudioObjectUnknown)
@@ -599,6 +602,12 @@ final class MicCopy {
         // Only the feed is written; the GoXLR's own outputs stay off.
         setStreamUsage(aggregate, ioProc, scope: kAudioObjectPropertyScopeOutput,
                        on: (0..<outputs).map { $0 >= goxlrOutputs })
+        // Every buffer sits once on the way in and once on the way out, so its size is the
+        // delay. 128 frames is 2.7 ms at 48 kHz: about 7 ms in all instead of 25 at the
+        // default 512. Measured with no extra overloads on the GoXLR.
+        var frames = micBufferFrames
+        var bufferAddr = address(kAudioDevicePropertyBufferFrameSize)
+        AudioObjectSetPropertyData(aggregate, &bufferAddr, 0, nil, UInt32(MemoryLayout<UInt32>.size), &frames)
         status = AudioDeviceStart(aggregate, ioProc)
         guard status == 0 else {
             stop()
