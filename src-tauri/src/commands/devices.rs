@@ -7,6 +7,7 @@ use tauri_plugin_dialog::DialogExt;
 
 use crate::coreaudio::Direction;
 use crate::error::AppError;
+use crate::mic_driver;
 use crate::router::{self, AudioApp, Router, RuleState};
 use crate::settings::{Route, Settings, SettingsStore};
 use crate::show;
@@ -74,6 +75,8 @@ pub struct Overview {
     /// What the Chat Mic carries besides the mic: what others on a call hear too.
     /// Empty when nothing is, or when the GoXLR Utility is not running to ask.
     pub chat_mic_extras: Vec<String>,
+    /// GoXLR Split's own Chat Mic driver, against the copy inside the app.
+    pub mic_driver: mic_driver::DriverState,
     pub apps: Vec<AppRow>,
     pub keep_devices: bool,
     pub use_defaults: bool,
@@ -180,6 +183,7 @@ pub fn overview(app: &AppHandle, status: Status) -> Overview {
         chat_mic_extras: utility::desk()
             .map(|desk| desk.chat_mic_extras())
             .unwrap_or_default(),
+        mic_driver: mic_driver::state(&bundled_driver(app), split::mic_driver_loaded()),
         apps: app_rows(
             &settings.routes,
             &router.list_apps(&wanted),
@@ -201,16 +205,17 @@ pub fn overview(app: &AppHandle, status: Status) -> Overview {
     overview
 }
 
-/// Starts, updates or stops the audio engine to match the saved routes.
+/// Starts, updates or stops the audio engine to match the saved routes and the mic driver.
 pub fn sync_routes(app: &AppHandle) -> Result<(), AppError> {
     let rules = router::rules_from(&app.state::<AppSettings>().get().routes);
     let handle = app.clone();
-    app.state::<Router>().sync(&rules, move |levels| {
-        let _ = match levels {
-            Some(levels) => handle.emit(LEVELS, levels),
-            None => handle.emit(OVERVIEW_CHANGED, overview(&handle, split::status())),
-        };
-    })?;
+    app.state::<Router>()
+        .sync(&rules, split::mic_driver_loaded(), move |levels| {
+            let _ = match levels {
+                Some(levels) => handle.emit(LEVELS, levels),
+                None => handle.emit(OVERVIEW_CHANGED, overview(&handle, split::status())),
+            };
+        })?;
     Ok(())
 }
 
@@ -384,6 +389,35 @@ pub async fn set_friends_hear(
     // Saved at once: a switch that quietly flipped back after a restart of the Utility
     // would put music back into calls without anyone noticing.
     connection.save_profile()?;
+    Ok(overview(&app, split::status()))
+}
+
+/// The copy of the driver inside the app.
+fn bundled_driver(app: &AppHandle) -> std::path::PathBuf {
+    app.path()
+        .resource_dir()
+        .unwrap_or_default()
+        .join(mic_driver::BUNDLE_NAME)
+}
+
+/// Installs the Chat Mic driver that ships inside the app. macOS asks for the password, and
+/// the audio server restarts. The device watcher then sees the new mic: it replaces the old
+/// Chat Mic, becomes the default input if the defaults are on, and starts the engine.
+#[tauri::command]
+pub async fn install_mic_driver(app: AppHandle) -> Result<Overview, AppError> {
+    let bundled = bundled_driver(&app);
+    tauri::async_runtime::spawn_blocking(move || mic_driver::install(&bundled))
+        .await
+        .map_err(|e| mic_driver::MicDriverError::Failed(e.to_string()))??;
+    Ok(overview(&app, split::status()))
+}
+
+/// Removes the Chat Mic driver. The watcher then puts the old Chat Mic back.
+#[tauri::command]
+pub async fn remove_mic_driver(app: AppHandle) -> Result<Overview, AppError> {
+    tauri::async_runtime::spawn_blocking(mic_driver::remove)
+        .await
+        .map_err(|e| mic_driver::MicDriverError::Failed(e.to_string()))??;
     Ok(overview(&app, split::status()))
 }
 

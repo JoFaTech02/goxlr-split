@@ -24,6 +24,8 @@ type DeviceStoreState = {
   setShowQuietApps: (enabled: boolean) => Promise<void>
   setDesign: (theme: Theme, liveLevels: boolean) => Promise<void>
   setFriendsHear: (source: string, on: boolean) => Promise<void>
+  installMicDriver: () => Promise<void>
+  removeMicDriver: () => Promise<void>
   setShowIn: (place: Place) => Promise<void>
 }
 
@@ -66,6 +68,8 @@ export const useDeviceStore = create<DeviceStoreState>()((set, get) => {
     setShowQuietApps: enabled => run(() => api.setShowQuietApps(enabled)),
     setDesign: (theme, liveLevels) => run(() => api.setDesign(theme, liveLevels)),
     setFriendsHear: (source, on) => run(() => api.setFriendsHear(source, on)),
+    installMicDriver: () => run(api.installMicDriver),
+    removeMicDriver: () => run(api.removeMicDriver),
     setShowIn: place => run(() => api.setShowIn(place)),
   }
 })

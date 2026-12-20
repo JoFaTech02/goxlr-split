@@ -75,6 +75,8 @@ export type Overview = {
   mixer: MixerChannel[]
   /** What the Chat Mic carries besides the mic: what others on a call hear too. Empty when nothing, or unknown. */
   chatMicExtras: string[]
+  /** GoXLR Split's own Chat Mic driver, against the copy inside the app. */
+  micDriver: MicDriverState
   apps: AppRow[]
   keepDevices: boolean
   useDefaults: boolean
@@ -85,6 +87,8 @@ export type Overview = {
   liveLevels: boolean
   showIn: Place
 }
+
+export type MicDriverState = 'missing' | 'outdated' | 'ready'
 
 export type Place = 'menu-bar' | 'dock' | 'both'
 

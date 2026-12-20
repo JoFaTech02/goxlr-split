@@ -1,6 +1,7 @@
 mod commands;
 pub mod coreaudio;
 mod error;
+pub mod mic_driver;
 pub mod router;
 pub mod settings;
 pub mod show;
@@ -53,6 +54,8 @@ pub fn run() {
             devices::set_show_in,
             devices::set_start_at_login,
             devices::find_apps,
+            devices::install_mic_driver,
+            devices::remove_mic_driver,
         ])
         .setup(move |app| {
             let store = SettingsStore::new(app.path().app_data_dir()?);
@@ -114,18 +117,30 @@ fn watch(app: AppHandle) {
     let _ = sender.send(());
 
     std::thread::spawn(move || {
+        let mut had_mic = split::mic_driver_loaded();
         while receiver.recv().is_ok() {
             while receiver.recv_timeout(SETTLE).is_ok() {}
 
             let settings = app.state::<AppSettings>().get();
-            let status = if settings.keep_devices {
-                devices::ensure_if_connected(&settings).unwrap_or_else(|e| {
-                    eprintln!("{e}");
-                    split::status()
-                })
+            let mut status = if settings.keep_devices {
+                devices::ensure_if_connected(&settings)
             } else {
+                split::retire_replaced(settings.use_defaults)
+            }
+            .unwrap_or_else(|e| {
+                eprintln!("{e}");
                 split::status()
-            };
+            });
+            // The driver's mic just appeared, after an install or an update: with the
+            // defaults on it becomes the Mac's input, as the old Chat Mic was.
+            let has_mic = split::mic_driver_loaded();
+            if has_mic && !had_mic && settings.use_defaults {
+                status = split::apply_defaults().unwrap_or_else(|e| {
+                    eprintln!("{e}");
+                    status
+                });
+            }
+            had_mic = has_mic;
             // The engine follows device changes itself; this only makes sure it is
             // running when there are routes, and restarts it if it ever died.
             if let Err(e) = devices::sync_routes(&app) {

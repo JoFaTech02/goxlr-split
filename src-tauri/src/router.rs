@@ -1,7 +1,8 @@
 //! Per-app routing. The audio work is done by `goxlr-route`, a small Swift
 //! program bundled next to this one: the tap API it needs is Objective-C.
-//! It only runs while at least one app is routed, and it exits by itself when
-//! its stdin closes, so it cannot outlive this app.
+//! It runs while at least one app is routed or the Chat Mic driver is installed (it feeds
+//! the driver's mic, and only while some app listens), and it exits by itself when its
+//! stdin closes, so it cannot outlive this app.
 
 use std::collections::HashMap;
 use std::io::{BufRead, BufReader, Write};
@@ -229,17 +230,18 @@ impl Router {
         serde_json::from_slice(&output.stdout).ok()
     }
 
-    /// Makes the running engine match `rules`: started when there are some,
-    /// stopped when there are none. `on_state` runs whenever the engine reports.
+    /// Makes the running engine match `rules`: started when there are some or `feed_mic` is
+    /// set, stopped otherwise. `on_report` runs whenever the engine reports.
     pub fn sync(
         &self,
         rules: &[Rule],
+        feed_mic: bool,
         on_report: impl Fn(Option<Vec<Level>>) + Send + 'static,
     ) -> Result<(), RouterError> {
         let Ok(mut engine) = self.engine.lock() else {
             return Ok(());
         };
-        if rules.is_empty() {
+        if rules.is_empty() && !feed_mic {
             Self::shut_down(engine.take());
             if let Ok(mut states) = self.states.lock() {
                 states.clear();

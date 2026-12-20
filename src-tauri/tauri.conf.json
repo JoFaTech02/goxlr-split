@@ -4,9 +4,9 @@
   "version": "1.0.0",
   "identifier": "com.johan.goxlr-split",
   "build": {
-    "beforeDevCommand": "./scripts/build-engine.sh && npm run dev",
+    "beforeDevCommand": "./scripts/build-engine.sh && ./scripts/build-driver.sh && npm run dev",
     "devUrl": "http://localhost:1420",
-    "beforeBuildCommand": "npm run build && ./scripts/build-engine.sh",
+    "beforeBuildCommand": "npm run build && ./scripts/build-engine.sh && ./scripts/build-driver.sh",
     "frontendDist": "../dist"
   },
   "app": {
@@ -46,6 +46,9 @@
     "externalBin": [
       "binaries/goxlr-route"
     ],
+    "resources": {
+      "../driver/build/GoXLRSplitMic.driver/": "GoXLRSplitMic.driver/"
+    },
     "macOS": {
       "hardenedRuntime": false
     }

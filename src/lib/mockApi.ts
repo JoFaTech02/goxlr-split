@@ -90,6 +90,7 @@ let overview: Overview = {
     { channel: 'Sample', fader: null, faderName: null, muted: false, volume: 90 },
   ],
   chatMicExtras: screenshotMode || state === 'missing' ? [] : ['Chat', 'Music', 'Game', 'System'],
+  micDriver: state === 'missing' ? 'missing' : 'ready',
   apps: screenshotMode ? SHOWCASE_APPS : [
     app('com.hnc.Discord', 'Discord', 'System', { active: false, suggestion: 'Chat', suggestionReason: 'usingMic' }),
     app('com.google.Chrome', 'Google Chrome', 'System', { playing: true }),
@@ -186,6 +187,14 @@ export const mockApi: Api = {
   setFriendsHear: (source, on) => {
     const extras = overview.chatMicExtras.filter(s => s !== source)
     overview.chatMicExtras = on ? [...extras, source] : extras
+    return result()
+  },
+  installMicDriver: () => {
+    overview.micDriver = 'ready'
+    return result()
+  },
+  removeMicDriver: () => {
+    overview.micDriver = 'missing'
     return result()
   },
   dismissSuggestion: bundleId => {

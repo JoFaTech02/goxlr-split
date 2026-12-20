@@ -129,12 +129,18 @@ export const deviceTitle = (d: SplitDevice, goxlr: string | null) => {
 
 // Setup steps
 export const SETUP_TITLE = 'Set up GoXLR Split'
-export const SETUP_LEAD = 'Four steps. Each one can be undone later in Setup.'
+export const SETUP_LEAD = 'Five steps. Each one can be undone later in Setup.'
 export const STEP_GOXLR = 'Find the GoXLR'
 export const STEP_GOXLR_UTILITY = 'Open the GoXLR Utility to see fader names.'
 export const STEP_GOXLR_TODO = 'Plug in the GoXLR and switch it on.'
 export const STEP_DEVICES = 'Create the GoXLR sound devices'
 export const STEP_DEVICES_TODO = 'One for each GoXLR channel, as on Windows, so apps can pick one.'
+export const STEP_MIC = 'Add the Chat Mic for Discord'
+export const STEP_MIC_TODO =
+  'Discord and Chrome only hear a mic\'s first two channels. This Chat Mic gives them your voice there. macOS asks for your password.'
+export const STEP_MIC_OUTDATED = 'A newer Chat Mic comes with this version. macOS asks for your password.'
+export const ADD_MIC = 'Add it'
+export const UPDATE_MIC = 'Update it'
 export const STEP_DEFAULTS = 'Use them on the Mac'
 export const STEP_DEFAULTS_TODO = 'Mac sound goes to System. Calls hear Chat Mic.'
 export const USE_THEM = 'Use them'
@@ -150,6 +156,12 @@ export const setupOkLine = (devices: number) =>
 export const GROUP_DEVICES = 'Devices'
 export const GROUP_APPS = 'Apps'
 export const GROUP_APP = 'GoXLR Split'
+export const MIC_DRIVER = 'Chat Mic for Discord'
+export const MIC_DRIVER_ON_HINT = 'In Discord, leave Input on Default and turn off Noise Suppression and Echo Cancellation.'
+export const MIC_DRIVER_OFF_HINT = 'Without it Discord and Chrome hear the Stream Mix. Adding it asks for your password.'
+export const MIC_DRIVER_OUTDATED_HINT = 'A newer Chat Mic comes with this version. Updating asks for your password.'
+export const MIC_DRIVER_ADD = 'Add'
+export const MIC_DRIVER_UPDATE = 'Update'
 export const REMOVE_TITLE = 'Remove the devices'
 export const removeHint = (n: number) => `Takes all ${n} away again.`
 export const SHOW_IN_HINT = 'Where GoXLR Split lives.'

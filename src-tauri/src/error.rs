@@ -1,3 +1,4 @@
+use crate::mic_driver::MicDriverError;
 use crate::router::RouterError;
 use crate::settings::SettingsError;
 use crate::split::SplitError;
@@ -13,6 +14,8 @@ pub enum AppError {
     Router(#[from] RouterError),
     #[error("{0}")]
     Utility(#[from] UtilityError),
+    #[error("{0}")]
+    MicDriver(#[from] MicDriverError),
     #[error("{0} is not something this window can change.")]
     NotAllowed(String),
     #[error("Could not change the start at login setting: {0}")]
