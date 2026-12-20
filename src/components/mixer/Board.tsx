@@ -290,7 +290,7 @@ function OutputStrip({ channel, utilityOn, rows, outputs, locked, onMove, onDecl
 function MicStrip({ channel, utilityOn }: { channel: MixerChannel; utilityOn: boolean }) {
   const input = useDeviceStore(s => s.overview?.status.defaultInput ?? null)
   const ours = useDeviceStore(s => s.overview?.status.defaultsAreOurs ?? false)
-  const extras = useDeviceStore(s => s.overview?.streamMixExtras)
+  const extras = useDeviceStore(s => s.overview?.chatMicExtras)
   const busy = useDeviceStore(s => s.busy)
   const setFriendsHear = useDeviceStore(s => s.setFriendsHear)
   const setStatus = useAppStore(s => s.setStatus)
@@ -329,8 +329,7 @@ function MicStrip({ channel, utilityOn }: { channel: MixerChannel; utilityOn: bo
         </div>
         {!isChatMic && <p className={`${hint} px-0.5`}>{MIC_WRONG_HINT}</p>}
 
-        {/* The Stream Mix column of the GoXLR's routing table. On the Mac that is what apps which ignore
-            the channel setting hear (Chrome does), so it is what friends hear whatever input was picked. */}
+        {/* The Chat Mic column of the GoXLR's routing table: what friends on a call hear. */}
         {utilityOn && extras && (
           <div className="mt-1 flex flex-col gap-2.5 px-0.5">
             <span className="text-caption font-medium text-ink-muted">{FRIENDS_HEAR}</span>

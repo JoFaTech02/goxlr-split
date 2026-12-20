@@ -71,10 +71,9 @@ pub struct Overview {
     /// The five outputs as the mixer has them: fader, name, mute, volume.
     /// Plain channel names when the GoXLR Utility is not running.
     pub mixer: Vec<MixerChannel>,
-    /// What the Stream Mix carries besides the mic. Apps that ignore the channel
-    /// setting hear these whichever input they were given. Empty when it is safe,
-    /// or when the GoXLR Utility is not running to ask.
-    pub stream_mix_extras: Vec<String>,
+    /// What the Chat Mic carries besides the mic: what others on a call hear too.
+    /// Empty when nothing is, or when the GoXLR Utility is not running to ask.
+    pub chat_mic_extras: Vec<String>,
     pub apps: Vec<AppRow>,
     pub keep_devices: bool,
     pub use_defaults: bool,
@@ -178,8 +177,8 @@ pub fn overview(app: &AppHandle, status: Status) -> Overview {
     let overview = Overview {
         status,
         mixer: mixer(),
-        stream_mix_extras: utility::desk()
-            .map(|desk| desk.stream_mix_extras())
+        chat_mic_extras: utility::desk()
+            .map(|desk| desk.chat_mic_extras())
             .unwrap_or_default(),
         apps: app_rows(
             &settings.routes,
@@ -369,8 +368,7 @@ pub async fn set_show_in(
 
 /// Adds one of the Mac's channels to what others on a call hear, or takes it out, and saves
 /// the GoXLR profile so the change survives a restart of the Utility.
-/// This is the Stream Mix column of the GoXLR's routing table: on the Mac, apps that
-/// ignore the channel setting (Chrome does) hear the Stream Mix whatever input they pick.
+/// This is the Chat Mic column of the GoXLR's routing table: what Discord and other call apps hear.
 #[tauri::command]
 pub async fn set_friends_hear(
     app: AppHandle,
@@ -382,7 +380,7 @@ pub async fn set_friends_hear(
     }
     let desk = utility::desk()?;
     let mut connection = utility::Connection::open(&desk.serial)?;
-    connection.set_stream_mix_source(&source, on)?;
+    connection.set_chat_mic_source(&source, on)?;
     // Saved at once: a switch that quietly flipped back after a restart of the Utility
     // would put music back into calls without anyone noticing.
     connection.save_profile()?;

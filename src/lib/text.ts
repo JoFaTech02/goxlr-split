@@ -71,8 +71,6 @@ export const shortDevice = (name: string) => name.replace(/\s*\([^)]*\)\s*$/, ''
 export const FRIENDS_HEAR = 'Others also hear'
 export const FRIEND_SOURCES = ['Music', 'Chat', 'System', 'Game']
 export const MIC_OK_HINT = 'Leave Input on Default in Discord and other apps.'
-export const streamMixWarning = (extras: string[]) => `Others may also hear ${extras.join(', ')}.`
-export const STREAM_MIX_FIX = 'Untick them under Stream Mix in the GoXLR Utility\'s Routing.'
 export const volumeText = (volume: number) => `${volume}%`
 export const MIC_WRONG_HINT = 'Others may hear your music. Turn on the defaults in Setup.'
 export const MIC_NONE = 'nothing'

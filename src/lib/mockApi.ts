@@ -89,7 +89,7 @@ let overview: Overview = {
     { channel: 'Music', fader: 'B', faderName: 'Spotify', muted: state === 'missing', volume: 66 },
     { channel: 'Sample', fader: null, faderName: null, muted: false, volume: 90 },
   ],
-  streamMixExtras: screenshotMode || state === 'missing' ? [] : ['Chat', 'Music', 'Game', 'System'],
+  chatMicExtras: screenshotMode || state === 'missing' ? [] : ['Chat', 'Music', 'Game', 'System'],
   apps: screenshotMode ? SHOWCASE_APPS : [
     app('com.hnc.Discord', 'Discord', 'System', { active: false, suggestion: 'Chat', suggestionReason: 'usingMic' }),
     app('com.google.Chrome', 'Google Chrome', 'System', { playing: true }),
@@ -184,8 +184,8 @@ export const mockApi: Api = {
     return result()
   },
   setFriendsHear: (source, on) => {
-    const extras = overview.streamMixExtras.filter(s => s !== source)
-    overview.streamMixExtras = on ? [...extras, source] : extras
+    const extras = overview.chatMicExtras.filter(s => s !== source)
+    overview.chatMicExtras = on ? [...extras, source] : extras
     return result()
   },
   dismissSuggestion: bundleId => {
