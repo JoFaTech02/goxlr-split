@@ -5,10 +5,11 @@
 //! stdin closes, so it cannot outlive this app.
 
 use std::collections::HashMap;
-use std::io::{BufRead, BufReader, Write};
+use std::io::{BufRead, BufReader, Read, Write};
 use std::path::PathBuf;
 use std::process::{Child, ChildStdin, Command, Stdio};
 use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
 
@@ -17,6 +18,10 @@ use crate::settings::Route;
 use crate::split::SPECS;
 
 const ENGINE_NAME: &str = "goxlr-route";
+
+/// A scan normally answers in a fraction of a second. Right after the audio server restarts,
+/// CoreAudio can hang the scan for good, and every window update would wait behind it.
+const SCAN_TIMEOUT: Duration = Duration::from_secs(5);
 
 /// An app as the engine reports it: one that uses sound, or one asked about by ID or path.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -118,6 +123,38 @@ pub fn rules_from(routes: &[Route]) -> Vec<Rule> {
         .collect()
 }
 
+/// Runs `command` and returns what it printed, or None if it failed or did not finish within
+/// `timeout`, in which case it is killed. Stdout is read while it runs, so a large answer
+/// cannot fill the pipe and stall it.
+fn output_within(mut command: Command, timeout: Duration) -> Option<Vec<u8>> {
+    let mut child = command
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .ok()?;
+    let mut stdout = child.stdout.take()?;
+    let reader = std::thread::spawn(move || {
+        let mut bytes = Vec::new();
+        let _ = stdout.read_to_end(&mut bytes);
+        bytes
+    });
+    let deadline = Instant::now() + timeout;
+    let finished = loop {
+        match child.try_wait() {
+            Ok(Some(_)) => break true,
+            Ok(None) if Instant::now() < deadline => std::thread::sleep(Duration::from_millis(20)),
+            _ => {
+                let _ = child.kill();
+                let _ = child.wait();
+                break false;
+            }
+        }
+    };
+    let bytes = reader.join().ok()?;
+    finished.then_some(bytes)
+}
+
 /// Keeps the icons that came with `apps` and gives the cached ones to those that came without.
 fn fill_icons(apps: Vec<AudioApp>, icons: &mut HashMap<String, String>) -> Vec<AudioApp> {
     apps.into_iter()
@@ -202,32 +239,33 @@ impl Router {
     /// Asks a short-lived engine which running apps use sound. `wanted` are
     /// bundle IDs to include whether or not they are running: the routed apps.
     pub fn list_apps(&self, wanted: &[String]) -> Vec<AudioApp> {
-        let Ok(mut icons) = self.icons.lock() else {
-            return Vec::new();
-        };
+        // The icon cache is not held while the scan runs, so a slow scan blocks nothing else.
+        let known: Vec<String> = self
+            .icons
+            .lock()
+            .map(|icons| icons.keys().cloned().collect())
+            .unwrap_or_default();
         let mut command = Command::new(&self.engine_path);
         command.arg("apps");
-        if !icons.is_empty() {
-            let known: Vec<&str> = icons.keys().map(String::as_str).collect();
+        if !known.is_empty() {
             command.arg("--no-icon").arg(known.join(","));
         }
-        let apps: Vec<AudioApp> = command
-            .args(wanted)
-            .output()
-            .ok()
-            .and_then(|output| serde_json::from_slice(&output.stdout).ok())
+        command.args(wanted);
+        let apps: Vec<AudioApp> = output_within(command, SCAN_TIMEOUT)
+            .and_then(|stdout| serde_json::from_slice(&stdout).ok())
             .unwrap_or_default();
-        fill_icons(apps, &mut icons)
+        match self.icons.lock() {
+            Ok(mut icons) => fill_icons(apps, &mut icons),
+            Err(_) => apps,
+        }
     }
 
     /// Describes the app bundle at `path`, or None when it is not an app.
     pub fn app_at(&self, path: &std::path::Path) -> Option<AudioApp> {
-        let output = Command::new(&self.engine_path)
-            .arg("info")
-            .arg(path)
-            .output()
-            .ok()?;
-        serde_json::from_slice(&output.stdout).ok()
+        let mut command = Command::new(&self.engine_path);
+        command.arg("info").arg(path);
+        let stdout = output_within(command, SCAN_TIMEOUT)?;
+        serde_json::from_slice(&stdout).ok()
     }
 
     /// Makes the running engine match `rules`: started when there are some or `feed_mic` is
@@ -329,6 +367,30 @@ impl Router {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_scan_that_answers_gives_its_output() {
+        let mut command = Command::new("/bin/echo");
+        command.arg("[]");
+        assert_eq!(output_within(command, SCAN_TIMEOUT), Some(b"[]\n".to_vec()));
+    }
+
+    #[test]
+    fn a_scan_that_hangs_is_stopped() {
+        let mut command = Command::new("/bin/sleep");
+        command.arg("30");
+        let started = Instant::now();
+        assert_eq!(output_within(command, Duration::from_millis(200)), None);
+        assert!(started.elapsed() < Duration::from_secs(5));
+    }
+
+    #[test]
+    fn a_large_answer_does_not_stall_the_scan() {
+        let mut command = Command::new("/bin/sh");
+        command.args(["-c", "head -c 1000000 /dev/zero"]);
+        let bytes = output_within(command, SCAN_TIMEOUT).expect("finished");
+        assert_eq!(bytes.len(), 1_000_000);
+    }
 
     fn route(bundle_id: &str, channel: &str) -> Route {
         Route {
