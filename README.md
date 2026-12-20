@@ -17,7 +17,10 @@
 </p>
 
 <p align="center">
-  <img src="docs/screenshot.png" width="760" alt="The GoXLR Split window: one column per physical fader, with Spotify on Music, Discord and Chrome on Chat, and a suggestion to put FaceTime on Chat">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/mixer-dark.png">
+    <img src="docs/mixer-light.png" width="760" alt="The GoXLR Split window: one column per physical fader, with Spotify on Music, Discord and Chrome on Chat, and a suggestion to put FaceTime on Chat">
+  </picture>
 </p>
 
 ---
@@ -37,10 +40,18 @@ GoXLR Split fills that gap. It is not a second mixer: faders, mutes, effects and
 - **Your own faders:** columns follow the GoXLR Utility live: the name on each fader's display, its position, its mute state. Only channels that sit on a physical fader are shown.
 - **Live levels:** a meter on every channel that carries routed sound, and on the microphone.
 - **Suggestions:** proposes a fader for an app from what it is (music, chat, game) and from whether it is using the microphone. Nothing is learned or sent anywhere, and nothing is applied without a click.
-- **Others also hear:** one switch per channel for what people in a call hear on top of your voice.
+- **Chat Mic for Discord:** a small audio driver adds a two-channel Chat Mic with only the GoXLR's Chat Mic on it. Discord and Chrome read only the first two channels of a mic, so the Chat Mic made from the whole GoXLR gave them the Stream Mix. Added from Setup, with the Mac's password, and removed the same way.
+- **Others also hear:** one switch per channel for what people in a call hear on top of your voice: the Chat Mic column of the GoXLR's routing.
 - **Mac defaults:** sets System as the Mac's output and Chat Mic as its input, for every app that does not choose for itself.
 - **Fader show:** a silent wave across the motorised faders with a colour sweep. Positions, mutes and lights are put back afterwards.
 - **Out of the way:** lives in the menu bar, the Dock, or both. Closing the window unloads it. Light and dark themes, both checked against WCAG AA.
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/setup-dark.png">
+    <img src="docs/setup-light.png" width="600" alt="Setup in five steps: find the GoXLR, create the sound devices, add the Chat Mic for Discord, use them on the Mac, put the first app on a fader">
+  </picture>
+</p>
 
 ---
 
@@ -76,7 +87,7 @@ npm run tauri dev      # development, with hot reload
 npm run tauri build    # release build, in src-tauri/target/release/bundle/macos
 ```
 
-Both compile the Swift audio engine first (`scripts/build-engine.sh`).
+Both compile the Swift audio engine first (`scripts/build-engine.sh`) and the Chat Mic driver (`scripts/build-driver.sh`, needs CMake), which the app carries inside and installs from Setup.
 
 To work on the window alone, `npm run dev` and open `http://localhost:1420`. Outside Tauri it runs on made-up data. Add `?state=missing`, `?state=offline` or `?theme=dark` to see the other states.
 
@@ -86,7 +97,7 @@ For screenshots, start a second copy in screenshot mode:
 open -n -a "GoXLR Split" --args --screenshot
 ```
 
-It opens the window on a tidy made-up desk, with the real icons of the apps on your Mac. It adds no menu bar item, touches no devices and runs no audio engine, so the real app keeps working beside it. Closing the window quits it.
+It opens the window on a tidy made-up desk (example apps, fader positions and levels), with the real icons of the apps on your Mac. It uses the saved theme, and the theme can be switched in its Setup without touching the real settings. It adds no menu bar item, touches no devices and runs no audio engine, so the real app keeps working beside it. Closing the window quits it.
 
 The first time an app is moved off System, macOS asks for "System Audio Recording". That permission is what lets the engine catch an app's sound. Nothing is recorded or saved.
 
@@ -105,8 +116,10 @@ python3 scripts/contrast.py
 ## Troubleshooting
 
 - **macOS asks for the audio permission after every rebuild.** The build is signed ad hoc, so macOS identifies it by its hash. Set `APPLE_SIGNING_IDENTITY` as above.
-- **People in a call hear your music, even with Chat Mic selected.** Chrome, and apps built like it, ignore the channel setting of a split device and read the GoXLR's first two inputs, which are the Stream Mix. Turn the channels off under "Others also hear".
-- **The GoXLR Utility's sampler records only your voice.** Same cause: on a Mac it records the Stream Mix, not the Sampler mix. Switch the channel on under "Others also hear" while sampling, then off again.
+- **People in a Discord call hear your music, or no mic at all.** Discord and Chrome read only the first two channels of a mic. Add the Chat Mic for Discord in Setup, then leave Discord's Input on Default. Check "Others also hear" too.
+- **Your voice sounds processed or cut off in Discord.** The GoXLR already cleans the voice. In Discord's Voice settings turn off Noise Suppression, Echo Cancellation and Automatic Gain Control, and set the input sensitivity by hand.
+- **The Mac's mic is silent after GoXLR Split quits.** The Chat Mic is fed by GoXLR Split's engine, so it only carries sound while the app runs. Turn on "Start at login" in Setup.
+- **The GoXLR Utility's sampler records only your voice.** On a Mac it records the Stream Mix, not the Sampler mix. Tick the channel under Stream Mix in the GoXLR Utility's Routing while sampling.
 - **Every split device shows under both input and output in other apps.** Each one wraps the whole GoXLR, and macOS cannot make an aggregate device one-way. Pick outputs for sound and inputs for the microphone.
 - **No fader names or percentages.** The GoXLR Utility is not running.
 
@@ -116,10 +129,11 @@ python3 scripts/contrast.py
 
 ```
 goxlr-split/
-├── engine/      # Swift audio engine: process taps, routing, level meters
+├── driver/      # the Chat Mic audio driver (C++, libASPL)
+├── engine/      # Swift audio engine: process taps, routing, level meters, Chat Mic feed
 ├── src/         # the window: React, TypeScript, Zustand
 ├── src-tauri/   # Rust: CoreAudio, split devices, GoXLR Utility client, menu bar
-└── scripts/     # engine build, WCAG contrast check
+└── scripts/     # engine and driver builds, WCAG contrast check
 ```
 
 ---
