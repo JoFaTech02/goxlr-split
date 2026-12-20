@@ -20,6 +20,7 @@ import {
   MIC_DRIVER_OFF_HINT,
   MIC_DRIVER_ON_HINT,
   MIC_DRIVER_OUTDATED_HINT,
+  MIC_DRIVER_REMOVE_CONFIRM,
   MIC_DRIVER_UPDATE,
   PLACE_NAMES,
   QUIET,
@@ -183,6 +184,7 @@ function DeviceGroup() {
   const micDriver = useDeviceStore(s => s.overview?.micDriver ?? 'missing')
   const installMicDriver = useDeviceStore(s => s.installMicDriver)
   const removeMicDriver = useDeviceStore(s => s.removeMicDriver)
+  const removeDevices = useDeviceStore(s => s.removeDevices)
   const existing = useExistingCount()
   const save = useSave()
 
@@ -211,31 +213,37 @@ function DeviceGroup() {
               {MIC_DRIVER_ADD}
             </button>
           ) : (
-            <button type="button" className={btnRemoveSmall} disabled={busy} onClick={() => void save(removeMicDriver)}>
-              {REMOVE}
-            </button>
+            <RemoveButton confirmLabel={MIC_DRIVER_REMOVE_CONFIRM} remove={removeMicDriver} />
           )}
         </div>
       </Row>
       {existing > 0 && (
         <Row id="remove" title={REMOVE_TITLE} description={removeHint(existing)}>
-          <RemoveButton existing={existing} />
+          <RemoveButton confirmLabel={removeConfirm(existing)} remove={removeDevices} done={STATUS_REMOVED} />
         </Row>
       )}
     </Group>
   )
 }
 
-function RemoveButton({ existing }: { existing: number }) {
+type RemoveButtonProps = {
+  /** Shown on the second, red state of the button. */
+  confirmLabel: string
+  remove: () => Promise<void>
+  /** Status line after it worked. */
+  done?: string
+}
+
+/** Removing asks for a second click, so one stray click cannot take a device away. */
+function RemoveButton({ confirmLabel, remove, done }: RemoveButtonProps) {
   const busy = useDeviceStore(s => s.busy)
-  const removeDevices = useDeviceStore(s => s.removeDevices)
   const setStatus = useAppStore(s => s.setStatus)
   const [confirming, setConfirming] = useState(false)
   const timer = useRef<number | undefined>(undefined)
 
   useEffect(() => () => window.clearTimeout(timer.current), [])
 
-  const remove = useCallback(async () => {
+  const click = useCallback(async () => {
     window.clearTimeout(timer.current)
     if (!confirming) {
       setConfirming(true)
@@ -244,21 +252,21 @@ function RemoveButton({ existing }: { existing: number }) {
     }
     setConfirming(false)
     try {
-      await removeDevices()
-      setStatus({ kind: 'ok', text: STATUS_REMOVED })
+      await remove()
+      if (done) setStatus({ kind: 'ok', text: done })
     } catch (e) {
       setStatus({ kind: 'error', text: errorMessage(e) })
     }
-  }, [confirming, removeDevices, setStatus])
+  }, [confirming, remove, done, setStatus])
 
   return (
     <button
       type="button"
       className={`${confirming ? btnDangerSmall : btnRemoveSmall} shrink-0`}
-      onClick={remove}
+      onClick={click}
       disabled={busy}
     >
-      {confirming ? removeConfirm(existing) : REMOVE}
+      {confirming ? confirmLabel : REMOVE}
     </button>
   )
 }

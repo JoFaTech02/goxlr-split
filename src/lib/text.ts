@@ -162,6 +162,7 @@ export const MIC_DRIVER_OFF_HINT = 'Without it Discord and Chrome hear the Strea
 export const MIC_DRIVER_OUTDATED_HINT = 'A newer Chat Mic comes with this version. Updating asks for your password.'
 export const MIC_DRIVER_ADD = 'Add'
 export const MIC_DRIVER_UPDATE = 'Update'
+export const MIC_DRIVER_REMOVE_CONFIRM = 'Remove Chat Mic?'
 export const REMOVE_TITLE = 'Remove the devices'
 export const removeHint = (n: number) => `Takes all ${n} away again.`
 export const SHOW_IN_HINT = 'Where GoXLR Split lives.'
