@@ -17,11 +17,12 @@ function App() {
   const load = useDeviceStore(s => s.load)
   const setOverview = useDeviceStore(s => s.setOverview)
   const setMixer = useDeviceStore(s => s.setMixer)
-  const theme = useDeviceStore(s => s.overview?.theme ?? 'light')
+  // Null until the settings have loaded. The backend set the saved theme before the page ran.
+  const theme = useDeviceStore(s => s.overview?.theme ?? null)
   const liveLevels = useDeviceStore(s => s.overview?.liveLevels ?? true)
 
   useEffect(() => {
-    document.documentElement.dataset.theme = theme
+    if (theme !== null) document.documentElement.dataset.theme = theme
   }, [theme])
 
   // Levels are only listened to while somebody wants to see them, and they bypass the store:
