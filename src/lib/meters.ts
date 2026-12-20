@@ -3,7 +3,8 @@
 // Levels arrive about thirty times a second. Sending each one through the store re-rendered
 // every card, and a CSS transition plus smoothing on top made the bars trail the sound. Here
 // the latest levels sit in a plain map, and one animation-frame loop writes bar widths straight
-// to the DOM: up at once, down smoothly, sixty times a second. When everything is silent the
+// to the DOM sixty times a second: up fast but not in one jump, down slowly. A bar that jumped
+// to every peak and fell fast twitched. When everything is silent the
 // loop stops, so a quiet window costs nothing.
 
 /** The microphone's place in the level map. Apps are keyed by bundle ID. */
@@ -11,8 +12,10 @@ export const MIC = '__mic'
 
 /** Where -60 dB is an empty bar and 0 dB a full one. Ears hear in decibels, so bars should too. */
 const FLOOR_DB = -60
-/** How fast a bar falls back, as a share of its length per second. A rise is instant. */
-const FALL_PER_SECOND = 1.6
+/** How fast a bar rises: it covers about two thirds of the way to a new peak in this many seconds. */
+const RISE_SECONDS = 0.05
+/** How fast a bar falls back, as a share of its length per second. */
+const FALL_PER_SECOND = 0.9
 /** Below this the bar is gone. Keeps a noise floor from flickering at the left edge. */
 const GONE = 0.004
 
@@ -32,7 +35,10 @@ function tick(now: number) {
   let moving = false
   for (const bar of bars) {
     const target = fill(Math.max(0, ...bar.sources.map(id => heard.get(id) ?? 0)))
-    bar.shown = target >= bar.shown ? target : Math.max(target, bar.shown - FALL_PER_SECOND * seconds)
+    bar.shown =
+      target >= bar.shown
+        ? bar.shown + (target - bar.shown) * (1 - Math.exp(-seconds / RISE_SECONDS))
+        : Math.max(target, bar.shown - FALL_PER_SECOND * seconds)
     const visible = bar.shown > GONE
     bar.element.style.width = visible ? `${bar.shown * bar.span}%` : '0%'
     moving ||= visible
