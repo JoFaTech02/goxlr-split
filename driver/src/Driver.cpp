@@ -1,4 +1,5 @@
-// Chat Mic (GoXLR Split): a two-channel mic with the GoXLR's Chat Mic on channels 1 and 2.
+// Chat Mic (GoXLR): a two-channel mic with the GoXLR's Chat Mic on channels 1 and 2. It takes the
+// place of GoXLR Split's aggregate of that name, so there is only one Chat Mic to pick.
 //
 // Chat Mic (GoXLR) is an aggregate of the whole GoXLR that only marks channels 3-4 as its
 // stereo pair. Apps built on Chromium, Discord among them, ignore the mark and read channels
@@ -168,9 +169,9 @@ aspl::DeviceParameters CommonParams()
     p.Manufacturer = Manufacturer;
     p.SampleRate = SampleRate;
     p.ZeroTimeStampPeriod = ClockPeriod;
-    // Never a default device: macOS can pick a new device by itself after the audio server
-    // restarts, and every app on the default mic would hear silence. Apps pick it by name.
-    p.CanBeDefault = false;
+    // The app makes the mic the Mac's default input, as Windows makes the GoXLR's Chat Mic the
+    // default communication device. Never for system sounds: there is nothing to play on.
+    p.CanBeDefault = true;
     p.CanBeDefaultForSystemSounds = false;
     return p;
 }
@@ -182,7 +183,7 @@ std::shared_ptr<aspl::Driver> CreateDriver()
     auto ring = std::make_shared<Ring>();
 
     auto micParams = CommonParams();
-    micParams.Name = "Chat Mic (GoXLR Split)";
+    micParams.Name = "Chat Mic (GoXLR)";
     micParams.DeviceUID = MicUID;
     micParams.ModelUID = "goxlr-split::ChatMic::model";
     micParams.ChannelCount = Channels;
@@ -194,10 +195,12 @@ std::shared_ptr<aspl::Driver> CreateDriver()
     mic->SetIOHandler(ring);
 
     auto feedParams = CommonParams();
-    feedParams.Name = "Chat Mic Feed (GoXLR Split)";
+    feedParams.Name = "Chat Mic Feed (GoXLR)";
     feedParams.DeviceUID = FeedUID;
     feedParams.ModelUID = "goxlr-split::ChatMicFeed::model";
     feedParams.ChannelCount = Channels;
+    // Only the engine writes to it: never a speaker the Mac picks.
+    feedParams.CanBeDefault = false;
     auto feed = std::make_shared<ClockedDevice>(context, feedParams, clock);
     aspl::StreamParameters feedStream;
     feedStream.Direction = aspl::Direction::Output;

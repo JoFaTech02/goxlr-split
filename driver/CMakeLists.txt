@@ -15,7 +15,7 @@ set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 
 set(DRIVER_NAME "GoXLR Split Mic")
 set(DRIVER_BINARY "GoXLRSplitMic")
-set(DRIVER_VERSION "0.1.0")
+set(DRIVER_VERSION "0.2.0")
 set(DRIVER_IDENTIFIER "com.goxlr-split.mic-driver")
 # The plug-in's factory ID. Fixed for good: macOS matches the plug-in by it.
 set(DRIVER_FACTORY_UID "79F6D63A-B11F-4D4F-8D28-9A9FF41E46D7")
