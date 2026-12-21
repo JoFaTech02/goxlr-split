@@ -50,11 +50,47 @@ func stringProperty(_ object: AudioObjectID, _ selector: AudioObjectPropertySele
     return value?.takeRetainedValue() as String?
 }
 
-/// The physical GoXLR, not one of the split devices that wrap it.
+/// The physical GoXLR, not one of the split devices that wrap it. Right after an unplug it can
+/// still be in the device list for a moment while no longer alive: that counts as gone.
 func goxlrUID() -> String? {
-    objectList(systemObject, kAudioHardwarePropertyDevices)
-        .compactMap { stringProperty($0, kAudioDevicePropertyDeviceUID) }
-        .first { $0.contains(goxlrMarker) && !$0.hasPrefix(ourPrefix) }
+    for device in objectList(systemObject, kAudioHardwarePropertyDevices) {
+        guard let uid = stringProperty(device, kAudioDevicePropertyDeviceUID),
+              uid.contains(goxlrMarker), !uid.hasPrefix(ourPrefix) else { continue }
+        return isAlive(device) ? uid : nil
+    }
+    return nil
+}
+
+func isAlive(_ device: AudioObjectID) -> Bool {
+    var addr = address(kAudioDevicePropertyDeviceIsAlive)
+    var alive: UInt32 = 0
+    var size = UInt32(MemoryLayout<UInt32>.size)
+    return AudioObjectGetPropertyData(device, &addr, 0, nil, &size, &alive) == 0 && alive != 0
+}
+
+/// Plugging the GoXLR in changes the device list several times in a row. Nothing is built on it
+/// until the list has been quiet this long, so no device is made on a GoXLR that is still appearing.
+let goxlrSettle = 1.5
+
+/// Whether the GoXLR is there and settled enough to build on.
+final class GoXLRPresence {
+    private var present = goxlrUID() != nil
+    private var settledAt = DispatchTime.now()
+
+    /// Call on every device list change. Returns true when the GoXLR is gone.
+    func deviceListChanged() -> Bool {
+        let now = goxlrUID() != nil
+        // Any change while it arrives starts the wait again.
+        if now, !present || settling { settledAt = .now() + goxlrSettle }
+        present = now
+        return !now
+    }
+
+    var settling: Bool { present && DispatchTime.now() < settledAt }
+    var settledTime: DispatchTime { settledAt }
+
+    /// The GoXLR to build on, or nil while it is gone or still settling.
+    var usableUID: String? { settling ? nil : goxlrUID() }
 }
 
 func deviceID(forUID uid: String) -> AudioObjectID? {
@@ -630,9 +666,14 @@ final class MicCopy {
 
 /// Runs the copy while an app reads Chat Mic (GoXLR), and not otherwise.
 final class ChatMic {
+    private let presence: GoXLRPresence
     private var copy: MicCopy?
     private var watched = AudioObjectID(kAudioObjectUnknown)
     private var listener: AudioObjectPropertyListenerBlock?
+
+    init(presence: GoXLRPresence) {
+        self.presence = presence
+    }
 
     /// Call when devices change: the driver may have come or gone, the GoXLR too.
     func update() {
@@ -649,7 +690,7 @@ final class ChatMic {
             }
         }
         let wanted = mic.map(isRunningSomewhere) ?? false
-        guard wanted, let goxlr = goxlrUID() else {
+        guard wanted, let goxlr = presence.usableUID else {
             copy?.stop()
             copy = nil
             return
@@ -713,6 +754,7 @@ struct StateMessage: Codable {
 }
 
 final class Engine {
+    private let presence: GoXLRPresence
     private var rules: [Rule] = []
     private var routes: [String: Route] = [:]
     private var errors: [String: String] = [:]
@@ -722,6 +764,10 @@ final class Engine {
     /// each report by asking which apps use sound, which starts a process: an unchanged state
     /// is not sent again, or the two would keep each other busy.
     private var reported: [RuleState]?
+
+    init(presence: GoXLRPresence) {
+        self.presence = presence
+    }
 
     func set(rules: [Rule]) {
         self.rules = rules
@@ -755,7 +801,15 @@ final class Engine {
         routes.removeAll()
     }
 
+    /// The GoXLR went away: its routes go at once, not after the burst settles.
+    func goxlrGone() {
+        pending?.cancel()
+        reconcile()
+    }
+
     private func reconcile() {
+        // Its routes went when it left. A reconcile is due once it has settled.
+        if presence.settling { return }
         let goxlr = goxlrUID()
         let processes = audioProcesses()
         errors.removeAll()
@@ -816,12 +870,26 @@ func listen(_ selector: AudioObjectPropertySelector, _ handler: @escaping () -> 
 }
 
 func run() -> Never {
-    let engine = Engine()
-    let chatMic = ChatMic()
+    let presence = GoXLRPresence()
+    let engine = Engine(presence: presence)
+    let chatMic = ChatMic(presence: presence)
     chatMic.update()
+    var afterSettle: DispatchWorkItem?
     listen(kAudioHardwarePropertyProcessObjectList) { engine.reconcileSoon() }
     listen(kAudioHardwarePropertyDevices) {
-        engine.reconcileSoon()
+        if presence.deviceListChanged() {
+            engine.goxlrGone()
+        } else if presence.settling {
+            afterSettle?.cancel()
+            let work = DispatchWorkItem {
+                engine.reconcileSoon()
+                chatMic.update()
+            }
+            afterSettle = work
+            DispatchQueue.main.asyncAfter(deadline: presence.settledTime, execute: work)
+        } else {
+            engine.reconcileSoon()
+        }
         chatMic.update()
     }
     listen(kAudioHardwarePropertyDefaultOutputDevice) { engine.reconcileSoon() }
