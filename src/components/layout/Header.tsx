@@ -1,4 +1,4 @@
-import { Plus } from 'lucide-react'
+import { Moon, Plus, Sun } from 'lucide-react'
 import { useCallback } from 'react'
 import { errorMessage } from '../../lib/api'
 import {
@@ -6,10 +6,15 @@ import {
   CREATE,
   GOXLR_NOT_FOUND,
   REPAIR,
+  SLEEP,
+  SLEEP_NO_PROFILE_TITLE,
+  SLEEP_TITLE,
   STATUS_CREATED,
   STATUS_REPAIRED,
   VIEW_MIXER,
   VIEW_SETUP,
+  WAKE,
+  WAKE_TITLE,
   goxlrConnected,
 } from '../../lib/text'
 import { btnPrimarySmall, btnSecondarySmall, pill } from '../../lib/ui'
@@ -28,6 +33,9 @@ export function Header() {
   const loaded = useDeviceStore(s => s.overview !== null)
   const busy = useDeviceStore(s => s.busy)
   const createDevices = useDeviceStore(s => s.createDevices)
+  const asleep = useDeviceStore(s => s.overview?.asleep ?? false)
+  const canSleep = useDeviceStore(s => s.overview?.canSleep ?? false)
+  const setAsleep = useDeviceStore(s => s.setAsleep)
   const view = useAppStore(s => s.view)
   const setView = useAppStore(s => s.setView)
   const setStatus = useAppStore(s => s.setStatus)
@@ -50,6 +58,14 @@ export function Header() {
     }
   }, [fixAction, createDevices, setStatus])
 
+  const switchSleep = useCallback(async () => {
+    try {
+      await setAsleep(!asleep)
+    } catch (e) {
+      setStatus({ kind: 'error', text: errorMessage(e) })
+    }
+  }, [asleep, setAsleep, setStatus])
+
   return (
     <header
       data-tauri-drag-region
@@ -69,6 +85,18 @@ export function Header() {
         {fixAction && (
           <button type="button" className={btnPrimarySmall} onClick={fix} disabled={busy}>
             {fixAction === 'repair' ? REPAIR : CREATE}
+          </button>
+        )}
+        {goxlr && (
+          <button
+            type="button"
+            className={btnSecondarySmall}
+            onClick={switchSleep}
+            disabled={busy || (!canSleep && !asleep)}
+            title={asleep ? WAKE_TITLE : canSleep ? SLEEP_TITLE : SLEEP_NO_PROFILE_TITLE}
+          >
+            {asleep ? <Sun className="size-3.5" strokeWidth={2} /> : <Moon className="size-3.5" strokeWidth={2} />}
+            {asleep ? WAKE : SLEEP}
           </button>
         )}
         {goxlr && (
