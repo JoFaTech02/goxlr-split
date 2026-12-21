@@ -1,7 +1,7 @@
 //! Talks to the GoXLR Utility, which serves the mixer's state as JSON on localhost
 //! and takes commands the same way. Used to show the user's own fader names, mutes
 //! and levels, to set what others on a call hear besides the mic, and to run
-//! the fader show. The faders and the routing table themselves stay the Utility's job.
+//! the fader show and to put the desk to sleep. The faders and the routing table themselves stay the Utility's job.
 //! When it is not running the window simply shows less.
 
 use std::io::{BufRead, BufReader, Read, Write};
@@ -39,6 +39,12 @@ pub enum UtilityError {
     NotRunning,
     #[error("The GoXLR Utility said no: {0}")]
     Refused(String),
+    #[error("The GoXLR Utility has no profile named Sleep. Make one there with every light off.")]
+    NoSleepProfile,
+    #[error("Wake the desk first.")]
+    Asleep,
+    #[error("Wait for the fader show to end.")]
+    ShowRunning,
 }
 
 /// A physical fader: what it controls now, and how it is lit.
@@ -64,7 +70,12 @@ pub struct Desk {
     pub faders: Vec<FaderState>,
     /// Which sources feed the Chat Mic, as (source, on).
     pub chat_mic: Vec<(String, bool)>,
+    /// Every profile saved in the Utility, by name.
+    pub profiles: Vec<String>,
 }
+
+/// The voice effect knobs, as the Utility's commands name them.
+pub const EFFECT_KNOBS: [&str; 4] = ["Reverb", "Echo", "Pitch", "Gender"];
 
 pub const MUTED_TO_ALL: &str = "MutedToAll";
 pub const UNMUTED: &str = "Unmuted";
@@ -137,6 +148,17 @@ impl Connection {
     /// routing change lives only until the Utility restarts.
     pub fn save_profile(&mut self) -> Result<(), UtilityError> {
         self.command(serde_json::json!({ "SaveProfile": [] }))
+    }
+
+    /// Loads a saved profile whole, as picking it in the Utility does. False: not remembered as
+    /// the profile to start with, the same as the Utility's own sleep commands send.
+    pub fn load_profile(&mut self, profile: &str) -> Result<(), UtilityError> {
+        self.command(serde_json::json!({ "LoadProfile": [profile, false] }))
+    }
+
+    /// Turns one voice effect knob; 0 is the middle for Pitch and Gender, the default for the rest.
+    pub fn set_effect_amount(&mut self, knob: &str, amount: i64) -> Result<(), UtilityError> {
+        self.command(serde_json::json!({ format!("Set{knob}Amount"): amount }))
     }
 
     /// Puts the lighting back to what the saved profile says.
@@ -250,11 +272,23 @@ pub fn parse_desk(body: &str) -> Option<Desk> {
         .iter()
         .filter_map(|(source, outputs)| Some((source.clone(), outputs.get(CHAT_MIC)?.as_bool()?)))
         .collect();
+    let profiles = json
+        .pointer("/files/profiles")
+        .and_then(Value::as_array)
+        .map(|names| {
+            names
+                .iter()
+                .filter_map(Value::as_str)
+                .map(str::to_string)
+                .collect()
+        })
+        .unwrap_or_default();
     Some(Desk {
         serial: serial.clone(),
         profile: mixer.get("profile_name")?.as_str()?.to_string(),
         faders,
         chat_mic,
+        profiles,
     })
 }
 
@@ -333,7 +367,7 @@ mod tests {
 
     #[test]
     fn reads_the_desk_a_show_has_to_put_back() {
-        let body = r#"{"mixers":{"S1":{
+        let body = r#"{"files":{"profiles":["JoFaTech","Sleep"]},"mixers":{"S1":{
             "profile_name":"JoFaTech",
             "router":{"Microphone":{"BroadcastMix":true,"ChatMic":true},"Music":{"BroadcastMix":false,"ChatMic":true}},
             "fader_status":{
@@ -353,6 +387,7 @@ mod tests {
         assert_eq!(desk.profile, "JoFaTech");
         assert!(desk.chat_mic.contains(&("Music".to_string(), true)));
         assert_eq!(desk.chat_mic_extras(), ["Music"]);
+        assert_eq!(desk.profiles, ["JoFaTech", "Sleep"]);
     }
 
     #[test]
