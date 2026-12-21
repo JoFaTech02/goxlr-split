@@ -68,11 +68,22 @@ const MIC_DRIVER_HINTS: Record<MicDriverState, string> = {
   ready: MIC_DRIVER_ON_HINT,
 }
 
-/** Setup: the steps until they are all done, then one status line and the settings. */
+/** Set once every step has been done. After that, an unplugged GoXLR or another mic picked on
+ *  purpose is not an unfinished setup: Setup keeps showing the settings. */
+const FINISHED_KEY = 'setupFinished'
+
+/** Setup: the steps until they have all been done once, then one status line and the settings. */
 export function SetupView() {
   const steps = useSteps()
   const again = useAppStore(s => s.setupAgain)
-  const showSteps = again || steps.some(s => !s.done)
+  const allDone = steps.every(s => s.done)
+  const [finished, setFinished] = useState(() => localStorage.getItem(FINISHED_KEY) === '1')
+  // An app already on a fader means setup was gone through, even before this was remembered.
+  if ((allDone || steps.at(-1)?.done === true) && !finished) {
+    localStorage.setItem(FINISHED_KEY, '1')
+    setFinished(true)
+  }
+  const showSteps = again || (!finished && !allDone)
 
   return (
     <div className="-m-4 min-h-0 flex-1 overflow-y-auto p-4 [scrollbar-gutter:stable]">
