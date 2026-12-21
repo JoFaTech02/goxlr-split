@@ -3,12 +3,17 @@
 //! all blinks. Waking loads the profile as it is saved. Sleep itself is never saved into it.
 
 use std::sync::Mutex;
+use std::time::Duration;
 
 use crate::show;
 use crate::utility::{self, Connection, Desk, UtilityError, EFFECT_KNOBS};
 
 /// The Utility profile whose colours mean "dark". TC-Helicon ships one by this name.
 pub const SLEEP_PROFILE: &str = "Sleep";
+/// Between one fader setting off and the next, as in the fader show's waves.
+const FADER_STAGGER: Duration = Duration::from_millis(350);
+/// How long a motor fader takes to glide to the bottom.
+const GLIDE: Duration = Duration::from_millis(1000);
 
 /// The desk as it was when it went to sleep. None while it is awake.
 static ASLEEP: Mutex<Option<Desk>> = Mutex::new(None);
@@ -22,10 +27,6 @@ pub fn can_sleep(desk: &Desk) -> bool {
 }
 
 pub fn sleep() -> Result<(), UtilityError> {
-    let mut asleep = ASLEEP.lock().map_err(|_| UtilityError::NotRunning)?;
-    if asleep.is_some() {
-        return Ok(());
-    }
     // The show puts everything back at its end, which would wake the desk.
     if show::is_running() {
         return Err(UtilityError::ShowRunning);
@@ -34,28 +35,38 @@ pub fn sleep() -> Result<(), UtilityError> {
     if !can_sleep(&desk) {
         return Err(UtilityError::NoSleepProfile);
     }
+    {
+        let mut asleep = ASLEEP.lock().map_err(|_| UtilityError::NotRunning)?;
+        if asleep.is_some() {
+            return Ok(());
+        }
+        // Set before the first command, so a failure half way can still be woken from. The lock
+        // is not held through the glides: the menu reads it on the main thread.
+        *asleep = Some(desk.clone());
+    }
     let mut connection = Connection::open(&desk.serial)?;
-    // Remembered before the first command, so a failure half way can still be woken from.
-    *asleep = Some(desk.clone());
-    connection.load_profile_colours(SLEEP_PROFILE)?;
+    // One fader after the other, then the lights once they have landed: calmer than all at once.
     for fader in &desk.faders {
         connection.set_volume_raw(&fader.channel, 0)?;
+        std::thread::sleep(FADER_STAGGER);
     }
+    std::thread::sleep(GLIDE);
     for knob in EFFECT_KNOBS {
         connection.set_effect_amount(knob, 0)?;
     }
-    Ok(())
+    connection.load_profile_colours(SLEEP_PROFILE)
 }
 
 pub fn wake() -> Result<(), UtilityError> {
-    let mut asleep = ASLEEP.lock().map_err(|_| UtilityError::NotRunning)?;
-    let Some(before) = asleep.as_ref() else {
+    let Some(before) = ASLEEP.lock().map_err(|_| UtilityError::NotRunning)?.clone() else {
         return Ok(());
     };
     // The profile as saved, as if picked in the Utility: colours, faders and knobs all come
     // from it. False: it is already the Utility's chosen profile, nothing to remember.
     Connection::open(&before.serial)?.load_profile(&before.profile)?;
-    *asleep = None;
+    if let Ok(mut asleep) = ASLEEP.lock() {
+        *asleep = None;
+    }
     Ok(())
 }
 
