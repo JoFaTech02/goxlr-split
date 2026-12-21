@@ -109,6 +109,8 @@ let overview: Overview = {
   theme: screenshotMode?.theme ?? (params.get('theme') as Overview['theme'] | null) ?? 'light',
   liveLevels: true,
   showIn: 'menu-bar',
+  asleep: false,
+  canSleep: true,
 }
 
 if (state === 'missing') {
@@ -178,6 +180,10 @@ export const mockApi: Api = {
   runShow: () => new Promise(resolve => window.setTimeout(resolve, 3000)),
   setDesign: (theme, liveLevels) => {
     overview = { ...overview, theme, liveLevels }
+    return result()
+  },
+  setAsleep: asleep => {
+    overview = { ...overview, asleep }
     return result()
   },
   setShowIn: place => {

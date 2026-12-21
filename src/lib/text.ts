@@ -111,6 +111,12 @@ export const RUN_SHOW = 'Run the show'
 export const SHOW_RUNNING = 'Running...'
 export const STATUS_SHOW_DONE = 'Show over. Everything is back where it was.'
 
+// Sleep
+export const SLEEP = 'Sleep'
+export const SLEEP_MODE = 'Sleep mode'
+export const SLEEP_HINT = 'Lights off, faders down, voice effects centred. Waking loads your profile as saved.'
+export const SLEEP_NO_PROFILE_HINT = 'Needs a profile named Sleep in the GoXLR Utility.'
+
 /** Shown for a device that needs attention. Healthy devices get no text. */
 export const STATE_TEXT: Record<DeviceState, string | null> = {
   ok: null,

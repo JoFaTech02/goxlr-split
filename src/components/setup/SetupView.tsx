@@ -30,6 +30,10 @@ import {
   RUN_SHOW,
   SETUP_AGAIN,
   SETUP_OK,
+  SLEEP,
+  SLEEP_HINT,
+  SLEEP_MODE,
+  SLEEP_NO_PROFILE_HINT,
   SHOW,
   SHOW_HINT,
   SHOW_IN,
@@ -90,6 +94,7 @@ export function SetupView() {
               <AppGroup />
               <DesignGroup />
               <ShowGroup />
+              <SleepGroup />
             </div>
           </div>
         </div>
@@ -355,6 +360,8 @@ function DesignGroup() {
 
 function ShowGroup() {
   const utilityOn = useDeviceStore(s => s.overview?.mixer.some(c => c.fader !== null) ?? false)
+  // Its end would wake the desk.
+  const asleep = useDeviceStore(s => s.overview?.asleep ?? false)
   const setStatus = useAppStore(s => s.setStatus)
   const setView = useAppStore(s => s.setView)
   const [running, setRunning] = useState(false)
@@ -376,10 +383,31 @@ function ShowGroup() {
   return (
     <Group title={SHOW}>
       <Row id="show" title={SHOW_HINT}>
-        <button type="button" className={`${btnSecondarySmall} shrink-0`} onClick={run} disabled={running || !utilityOn}>
+        <button type="button" className={`${btnSecondarySmall} shrink-0`} onClick={run} disabled={running || !utilityOn || asleep}>
           <Play className="size-3.5" strokeWidth={2} />
           {running ? SHOW_RUNNING : RUN_SHOW}
         </button>
+      </Row>
+    </Group>
+  )
+}
+
+function SleepGroup() {
+  const asleep = useDeviceStore(s => s.overview?.asleep ?? false)
+  const canSleep = useDeviceStore(s => s.overview?.canSleep ?? false)
+  const busy = useDeviceStore(s => s.busy)
+  const setAsleep = useDeviceStore(s => s.setAsleep)
+  const save = useSave()
+
+  return (
+    <Group title={SLEEP}>
+      <Row id="sleep-mode" title={SLEEP_MODE} description={canSleep || asleep ? SLEEP_HINT : SLEEP_NO_PROFILE_HINT}>
+        <Switch
+          id="sleep-mode"
+          checked={asleep}
+          disabled={busy || (!canSleep && !asleep)}
+          onChange={on => void save(() => setAsleep(on))}
+        />
       </Row>
     </Group>
   )

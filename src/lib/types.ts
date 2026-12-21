@@ -75,6 +75,10 @@ export type Overview = {
   mixer: MixerChannel[]
   /** What the Chat Mic carries besides the mic: what others on a call hear too. Empty when nothing, or unknown. */
   chatMicExtras: string[]
+  /** The desk is asleep: Sleep profile colours, faders down, effect knobs at 0. */
+  asleep: boolean
+  /** The GoXLR Utility runs and has a profile named Sleep. */
+  canSleep: boolean
   /** GoXLR Split's own Chat Mic driver, against the copy inside the app. */
   micDriver: MicDriverState
   apps: AppRow[]

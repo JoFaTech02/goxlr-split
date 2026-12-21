@@ -22,6 +22,7 @@ export const tauriApi: Api = {
   setSuggestions: enabled => invoke<Overview>('set_suggestions', { enabled }),
   setShowQuietApps: enabled => invoke<Overview>('set_show_quiet_apps', { enabled }),
   runShow: () => invoke<void>('run_show'),
+  setAsleep: asleep => invoke<Overview>('set_asleep', { asleep }),
   setDesign: (theme, liveLevels) => invoke<Overview>('set_design', { theme, liveLevels }),
   setShowIn: place => invoke<Overview>('set_show_in', { place }),
   setFriendsHear: (source, on) => invoke<Overview>('set_friends_hear', { source, on }),

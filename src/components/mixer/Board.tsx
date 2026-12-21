@@ -292,6 +292,8 @@ function MicStrip({ channel, utilityOn }: { channel: MixerChannel; utilityOn: bo
   const ours = useDeviceStore(s => s.overview?.status.defaultsAreOurs ?? false)
   const extras = useDeviceStore(s => s.overview?.chatMicExtras)
   const busy = useDeviceStore(s => s.busy)
+  // A change here saves the profile, which would save the sleeping desk's zeros into it.
+  const asleep = useDeviceStore(s => s.overview?.asleep ?? false)
   const setFriendsHear = useDeviceStore(s => s.setFriendsHear)
   const setStatus = useAppStore(s => s.setStatus)
   const isChatMic = ours || (input?.startsWith('Chat Mic') ?? false)
@@ -343,7 +345,7 @@ function MicStrip({ channel, utilityOn }: { channel: MixerChannel; utilityOn: bo
                   <Switch
                     id={`friends-${source}`}
                     checked={extras.includes(source)}
-                    disabled={busy}
+                    disabled={busy || asleep}
                     onChange={on => void toggle(source, on)}
                   />
                 </div>
