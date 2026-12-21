@@ -156,7 +156,7 @@ export function Board() {
 /** Over the dimmed board while the GoXLR is gone, so it cannot be mistaken for a quiet desk. */
 function Unplugged() {
   return (
-    <div role="status" className="absolute inset-0 flex items-center justify-center p-6">
+    <div role="status" className="absolute inset-0 flex items-center justify-center rounded-panel p-6 backdrop-blur-md">
       <div className={`${panel} flex max-w-sm flex-col items-center gap-2 px-6 py-5 text-center`}>
         <Unplug className="size-7 text-warning" strokeWidth={1.5} />
         <p className="text-title font-semibold text-ink">{GOXLR_NOT_FOUND}</p>
