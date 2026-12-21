@@ -1,4 +1,4 @@
-import { ChevronDown, ChevronRight, Mic, TriangleAlert, VolumeX } from 'lucide-react'
+import { ChevronDown, ChevronRight, Mic, TriangleAlert, Unplug, VolumeX } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { errorMessage } from '../../lib/api'
 import { MIC, drive } from '../../lib/meters'
@@ -11,6 +11,8 @@ import {
   MIC_CHANNEL,
   FRIENDS_HEAR,
   FRIEND_SOURCES,
+  GOXLR_NOT_FOUND,
+  GOXLR_UNPLUGGED_HINT,
   MIC_HEARD,
   shortDevice,
   MIC_NONE,
@@ -27,7 +29,7 @@ import {
   volumeText,
 } from '../../lib/text'
 import type { AppRow, MixerChannel } from '../../lib/types'
-import { chipName, dimmed, dropHint, faderFill, hint, levelFill, meterTrack, muteBadge, strip, stripAction, stripName, stripSub, stripTarget } from '../../lib/ui'
+import { chipName, dimmed, panel, dropHint, faderFill, hint, levelFill, meterTrack, muteBadge, strip, stripAction, stripName, stripSub, stripTarget } from '../../lib/ui'
 import { useAppStore } from '../../stores/appStore'
 import { useConnected, useDeviceStore } from '../../stores/deviceStore'
 import { Switch } from '../ui/Switch'
@@ -115,9 +117,10 @@ export function Board() {
   const locked = !connected || busy
 
   return (
-    <div className="flex h-full min-h-0 flex-col gap-3">
+    <div className="relative flex h-full min-h-0 flex-col gap-3">
       <ul
-        className={`grid min-h-0 flex-1 gap-2 ${connected ? '' : dimmed}`}
+        aria-hidden={!connected}
+        className={`grid min-h-0 flex-1 gap-2 ${connected ? '' : `${dimmed} pointer-events-none`}`}
         style={{ gridTemplateColumns: `repeat(${Math.max(strips.length, 1)}, minmax(0, 1fr))` }}
       >
         {strips.map(channel =>
@@ -137,11 +140,28 @@ export function Board() {
           ),
         )}
       </ul>
-      <p className={`${hint} px-1`}>
-        {!utilityOn ? UTILITY_OFF : anyRouted ? BOARD_HINT : BOARD_FIRST_USE}
-        {hiddenSome ? ` ${HIDDEN_CHANNELS_HINT}` : ''}
-      </p>
+      {connected ? (
+        <p className={`${hint} px-1`}>
+          {!utilityOn ? UTILITY_OFF : anyRouted ? BOARD_HINT : BOARD_FIRST_USE}
+          {hiddenSome ? ` ${HIDDEN_CHANNELS_HINT}` : ''}
+        </p>
+      ) : (
+        <Unplugged />
+      )}
       <AddAppDialog outputs={outputs} />
+    </div>
+  )
+}
+
+/** Over the dimmed board while the GoXLR is gone, so it cannot be mistaken for a quiet desk. */
+function Unplugged() {
+  return (
+    <div role="status" className="absolute inset-0 flex items-center justify-center p-6">
+      <div className={`${panel} flex max-w-sm flex-col items-center gap-2 px-6 py-5 text-center`}>
+        <Unplug className="size-7 text-warning" strokeWidth={1.5} />
+        <p className="text-title font-semibold text-ink">{GOXLR_NOT_FOUND}</p>
+        <p className="text-body text-ink-muted">{GOXLR_UNPLUGGED_HINT}</p>
+      </div>
     </div>
   )
 }

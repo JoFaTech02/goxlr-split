@@ -119,6 +119,11 @@ fn watch(app: AppHandle) {
     std::thread::spawn(move || {
         let mut had_mic = split::mic_driver_loaded();
         while receiver.recv().is_ok() {
+            // An unplug shows in the window at once. What to do about it waits for the burst.
+            let now = split::status();
+            if now.goxlr.is_none() {
+                let _ = app.emit(OVERVIEW_CHANGED, devices::overview(&app, now));
+            }
             while receiver.recv_timeout(SETTLE).is_ok() {}
 
             let settings = app.state::<AppSettings>().get();
