@@ -1,28 +1,29 @@
 @import "tailwindcss";
 
 /*
-  Mac light. The cool greys of Apple's own apps: a light grey window, white cards with a
-  thin edge and a soft shadow, near-black text, and blue only where sound is moving. No
-  glass and no gradients. A dark version follows below.
+  Mac light, built like the dark version: depth from steps of grey, not from white sheets
+  with outlines. A mid-grey window, lighter cards with a quiet edge, rows a step darker
+  inside them, white only for buttons and things that float. Near-black text, and blue
+  only where sound is moving. No glass and no gradients. A dark version follows below.
 */
 
 @theme {
-  --color-canvas: #f5f5f7;                     /* the window behind the cards */
-  --color-bar: #ffffff;                        /* the top bar */
-  --color-surface: #ffffff;                    /* cards and strips */
+  --color-canvas: #e1e1e6;                     /* the window behind the cards */
+  --color-bar: #f5f5f7;                        /* the top bar */
+  --color-surface: #f5f5f7;                    /* cards and strips, a clear step above the window */
   --color-solid: #ffffff;                      /* things that float: menus, dialogs, messages */
-  --color-raised: #e8e8ed;                     /* hover, pressed, the track of a switch group */
-  --color-raised-soft: #f2f2f7;                /* an app on a strip, a group of rows inside a card */
-  --color-choice: #f2f2f7;                     /* a row to pick in a dialog, with the card edge around it */
-  --color-choice-hover: #e5e5ea;
-  --color-track: #e3e3e8;                      /* the empty part of a bar */
-  --color-switch-off: #8e8e93;                 /* 3.3:1 on a card */
-  --color-line: #e5e5ea;                       /* dividers inside a card */
-  --color-edge: #b2b2b8;                       /* the outline of a card; with its shadow it holds against the ground */
+  --color-raised: #d9d9df;                     /* hover, pressed, the track of a switch group */
+  --color-raised-soft: #e6e6eb;                /* an app on a strip, a group of rows inside a card */
+  --color-choice: #e6e6eb;                     /* a row to pick in a dialog, with the card edge around it */
+  --color-choice-hover: #d9d9df;
+  --color-track: #cbcbd1;                      /* the empty part of a bar */
+  --color-switch-off: #808086;                 /* 3.4:1 on a card */
+  --color-line: #d2d2d8;                       /* dividers inside a card */
+  --color-edge: #c4c4cb;                       /* the edge of a card: quiet, the step in grey does the work */
 
   --color-ink: #1d1d1f;
-  --color-ink-muted: #545458;
-  --color-ink-faint: #6e6e73;
+  --color-ink-muted: #48484d;
+  --color-ink-faint: #5c5c61;
   /* Text on an ink-filled control, such as the main button. */
   --color-on-ink: #ffffff;
   /* The selected view: white and raised in light, as macOS draws it; ink-filled in dark. */
@@ -36,7 +37,6 @@
 
   --color-success: #248a3d;
   --color-on-success: #ffffff;
-  /* Green that reads as text on the ground and on a card. */
   --color-warning: #8f4a00;
   --color-danger: #c0362c;
 
@@ -57,9 +57,9 @@
   --radius-panel: 12px;
   --radius-dialog: 14px;
 
-  /* Cards lift a little off the window. Things that float lift further. */
-  --shadow-card: 0 1px 2px rgb(0 0 0 / 0.06), 0 2px 8px -4px rgb(0 0 0 / 0.08);
-  --shadow-view: 0 1px 2px rgb(0 0 0 / 0.18);
+  /* Cards sit flat, as in dark. Things that float lift. */
+  --shadow-card: none;
+  --shadow-view: 0 1px 2px rgb(0 0 0 / 0.22), 0 0 0 0.5px rgb(0 0 0 / 0.1);
   --shadow-float: 0 1px 2px rgb(0 0 0 / 0.08), 0 12px 28px -12px rgb(0 0 0 / 0.3);
 }
 
@@ -107,8 +107,8 @@
     --color-solid: #2a2a2f;
     --color-raised: #313137;
     --color-raised-soft: #27272c;
-  --color-choice: #38383f;
-  --color-choice-hover: #424249;
+    --color-choice: #38383f;
+    --color-choice-hover: #424249;
     --color-track: #45454d;
     --color-switch-off: #6c6c76;
     --color-line: #303036;
@@ -125,12 +125,6 @@
     --color-view-on: #f2f2f4;
     --color-on-view: #151517;
     --shadow-card: none;
-  --color-view-on: #f2f2f4;
-  --color-on-view: #151517;
-  --shadow-card: none;
-  --color-view-on: #f2f2f4;
-  --color-on-view: #151517;
-  --shadow-card: none;
     --color-warning: #ffb340;
     --color-danger: #ff7a70;
     --shadow-float: 0 1px 2px rgb(0 0 0 / 0.4), 0 12px 28px -12px rgb(0 0 0 / 0.8);

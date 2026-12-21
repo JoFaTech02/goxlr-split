@@ -16,6 +16,10 @@ const GOXLR_UID_MARKER: &str = "TC-Helicon:GoXLR";
 /// device (System) and default communication mic (Chat Mic).
 pub const DEFAULT_OUTPUT_LABEL: &str = "System";
 const DEFAULT_INPUT_LABEL: &str = "Chat Mic";
+/// GoXLR Split's own mic driver. Apps built on Chromium (Discord) read only the first two
+/// channels of an input, so an aggregate cannot give them the Chat Mic. When the driver is
+/// installed its mic is the Chat Mic, and the aggregate of that name is not made.
+pub const CHAT_MIC_DRIVER_UID: &str = "goxlr-split::ChatMic";
 
 pub struct Spec {
     pub label: &'static str,
@@ -130,7 +134,37 @@ pub fn find_goxlr(snapshots: &[Snapshot]) -> Option<&Snapshot> {
         .find(|s| s.uid.contains(GOXLR_UID_MARKER) && s.sub_devices.is_empty() && !is_ours(s))
 }
 
+fn driver_mic(snapshots: &[Snapshot]) -> Option<&Snapshot> {
+    snapshots.iter().find(|s| s.uid == CHAT_MIC_DRIVER_UID)
+}
+
+/// True when the mic driver is installed and the audio server has loaded it.
+pub fn mic_driver_loaded() -> bool {
+    driver_mic(&coreaudio::snapshots()).is_some()
+}
+
+/// The driver's mic stands in for this spec's aggregate.
+fn is_replaced(spec: &Spec, snapshots: &[Snapshot]) -> bool {
+    spec.label == DEFAULT_INPUT_LABEL && driver_mic(snapshots).is_some()
+}
+
+/// The device that plays the part of the split device `label`.
+fn device_for<'a>(label: &str, snapshots: &'a [Snapshot]) -> Option<&'a Snapshot> {
+    let spec = spec_labelled(label)?;
+    if is_replaced(spec, snapshots) {
+        return driver_mic(snapshots);
+    }
+    snapshots.iter().find(|s| s.uid == spec.uid())
+}
+
 pub fn state_of(spec: &Spec, goxlr_uid: Option<&str>, snapshots: &[Snapshot]) -> DeviceState {
+    if is_replaced(spec, snapshots) {
+        return if goxlr_uid.is_some() {
+            DeviceState::Ok
+        } else {
+            DeviceState::Offline
+        };
+    }
     let Some(device) = snapshots.iter().find(|s| s.uid == spec.uid()) else {
         return DeviceState::Missing;
     };
@@ -156,12 +190,7 @@ fn spec_labelled(label: &str) -> Option<&'static Spec> {
 }
 
 fn is_default(label: &str, default: Option<coreaudio::DeviceId>, snapshots: &[Snapshot]) -> bool {
-    let Some(spec) = spec_labelled(label) else {
-        return false;
-    };
-    snapshots
-        .iter()
-        .any(|s| s.uid == spec.uid() && Some(s.id) == default)
+    device_for(label, snapshots).is_some_and(|device| Some(device.id) == default)
 }
 
 pub fn status_from(snapshots: &[Snapshot], defaults: DefaultIds) -> Status {
@@ -210,9 +239,7 @@ pub fn apply_defaults() -> Result<Status, SplitError> {
         (DEFAULT_OUTPUT_LABEL, Direction::Output),
         (DEFAULT_INPUT_LABEL, Direction::Input),
     ] {
-        let device = spec_labelled(label)
-            .and_then(|spec| snapshots.iter().find(|s| s.uid == spec.uid()))
-            .ok_or(SplitError::DefaultMissing { label })?;
+        let device = device_for(label, &snapshots).ok_or(SplitError::DefaultMissing { label })?;
         coreaudio::set_default_device(direction, device.id)
             .map_err(|status| SplitError::SetDefault { label, status })?;
     }
@@ -230,6 +257,9 @@ pub fn ensure(restore_defaults: bool) -> Result<Status, SplitError> {
     let mut made_any = false;
 
     for spec in &SPECS {
+        if is_replaced(spec, &snapshots) {
+            continue;
+        }
         let existing = snapshots.iter().find(|s| s.uid == spec.uid());
         match state_of(spec, Some(&goxlr.uid), &snapshots) {
             DeviceState::Ok | DeviceState::Offline => {}
@@ -252,6 +282,25 @@ pub fn ensure(restore_defaults: bool) -> Result<Status, SplitError> {
         }
     }
     if made_any && restore_defaults {
+        apply_defaults()?;
+    }
+    retire_replaced(restore_defaults)
+}
+
+/// Removes the Chat Mic aggregate once the driver's mic has taken its place: two devices
+/// called Chat Mic, one of them without the mic for Discord, would only confuse. Runs whether
+/// or not the devices are kept in place, since it is the driver that replaces it.
+pub fn retire_replaced(restore_defaults: bool) -> Result<Status, SplitError> {
+    let snapshots = coreaudio::snapshots();
+    let mut removed = false;
+    for spec in SPECS.iter().filter(|spec| is_replaced(spec, &snapshots)) {
+        if let Some(device) = snapshots.iter().find(|s| s.uid == spec.uid()) {
+            remove(device)?;
+            removed = true;
+        }
+    }
+    // macOS moved the default input when its device went away.
+    if removed && restore_defaults {
         return apply_defaults();
     }
     Ok(status())
@@ -419,6 +468,55 @@ mod tests {
             input: Some(10),
         };
         assert!(!status_from(&snapshots, raw_input).defaults_are_ours);
+    }
+
+    fn driver_mic() -> Snapshot {
+        Snapshot {
+            id: 30,
+            uid: CHAT_MIC_DRIVER_UID.into(),
+            name: "Chat Mic (GoXLR)".into(),
+            sub_devices: vec![],
+            output_pair: None,
+            input_pair: Some((1, 2)),
+        }
+    }
+
+    #[test]
+    fn the_driver_mic_is_the_chat_mic_when_it_is_there() {
+        let snapshots = [goxlr(), driver_mic()];
+        assert_eq!(
+            state_of(spec("Chat Mic"), Some(GOXLR_UID), &snapshots),
+            DeviceState::Ok
+        );
+        assert_eq!(
+            state_of(spec("Chat Mic"), None, &snapshots),
+            DeviceState::Offline
+        );
+        // Only the Chat Mic: every other split device is still an aggregate.
+        assert_eq!(
+            state_of(spec("Sampler"), Some(GOXLR_UID), &snapshots),
+            DeviceState::Missing
+        );
+    }
+
+    #[test]
+    fn with_the_driver_the_default_input_is_its_mic_not_the_aggregate() {
+        let mut system = split("System", GOXLR_UID, (1, 2), (1, 2));
+        system.id = 21;
+        let mut aggregate = split("Chat Mic", GOXLR_UID, (1, 2), (3, 4));
+        aggregate.id = 22;
+        let snapshots = [goxlr(), system, aggregate, driver_mic()];
+
+        let on_driver = DefaultIds {
+            output: Some(21),
+            input: Some(30),
+        };
+        assert!(status_from(&snapshots, on_driver).defaults_are_ours);
+        let on_aggregate = DefaultIds {
+            output: Some(21),
+            input: Some(22),
+        };
+        assert!(!status_from(&snapshots, on_aggregate).defaults_are_ours);
     }
 
     #[test]

@@ -7,3 +7,6 @@ dist/
 
 # The audio engine is compiled from engine/ by scripts/build-engine.sh
 src-tauri/binaries/
+
+# The mic driver is built from driver/ by scripts/build-driver.sh
+driver/build/

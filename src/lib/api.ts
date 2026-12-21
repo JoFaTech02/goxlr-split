@@ -18,6 +18,9 @@ export type Api = {
   setShowIn: (place: Place) => Promise<Overview>
   /** Adds one of the Mac's channels to what friends on a call hear, or takes it out. */
   setFriendsHear: (source: string, on: boolean) => Promise<Overview>
+  /** macOS asks for the password, then the Mac's sound stops for a second while the audio server restarts. */
+  installMicDriver: () => Promise<Overview>
+  removeMicDriver: () => Promise<Overview>
   /** Resolves when the show is over and everything is back where it was. */
   runShow: () => Promise<void>
   /** "No thanks" to a routing suggestion. It is not offered again. */

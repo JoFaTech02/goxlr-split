@@ -1,6 +1,8 @@
 import { useCallback } from 'react'
 import { errorMessage } from '../../lib/api'
 import {
+  ADD_MIC,
+  UPDATE_MIC,
   CREATE,
   OPEN_MIXER,
   REPAIR,
@@ -13,6 +15,9 @@ import {
   STEP_GOXLR,
   STEP_GOXLR_TODO,
   STEP_GOXLR_UTILITY,
+  STEP_MIC,
+  STEP_MIC_OUTDATED,
+  STEP_MIC_TODO,
   SYSTEM,
   USE_THEM,
 } from '../../lib/text'
@@ -30,6 +35,7 @@ export function useSteps() {
   const fixAction = useFixAction()
   const createDevices = useDeviceStore(s => s.createDevices)
   const setUseDefaults = useDeviceStore(s => s.setUseDefaults)
+  const installMicDriver = useDeviceStore(s => s.installMicDriver)
   const setStatus = useAppStore(s => s.setStatus)
   const setView = useAppStore(s => s.setView)
   const setAdding = useAppStore(s => s.setAdding)
@@ -44,6 +50,7 @@ export function useSteps() {
   const goxlr = overview?.status.goxlr ?? null
   const utilityOn = overview?.mixer.some(c => c.fader !== null) ?? false
   const routed = overview?.apps.find(a => a.channel !== SYSTEM)
+  const micDriver = overview?.micDriver ?? 'missing'
   const steps: Step[] = [
     { title: STEP_GOXLR, line: goxlr === null ? STEP_GOXLR_TODO : utilityOn ? undefined : STEP_GOXLR_UTILITY, done: goxlr !== null },
     {
@@ -51,6 +58,12 @@ export function useSteps() {
       line: STEP_DEVICES_TODO,
       done: goxlr !== null && fixAction === null,
       action: { label: fixAction === 'repair' ? REPAIR : CREATE, run: attempt(createDevices) },
+    },
+    {
+      title: STEP_MIC,
+      line: micDriver === 'ready' ? undefined : micDriver === 'outdated' ? STEP_MIC_OUTDATED : STEP_MIC_TODO,
+      done: micDriver === 'ready',
+      action: { label: micDriver === 'outdated' ? UPDATE_MIC : ADD_MIC, run: attempt(installMicDriver) },
     },
     {
       title: STEP_DEFAULTS,

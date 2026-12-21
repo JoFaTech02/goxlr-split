@@ -1,6 +1,6 @@
 //! Talks to the GoXLR Utility, which serves the mixer's state as JSON on localhost
 //! and takes commands the same way. Used to show the user's own fader names, mutes
-//! and levels, to warn when the Stream Mix is not safe to hand to apps, and to run
+//! and levels, to set what others on a call hear besides the mic, and to run
 //! the fader show. The faders and the routing table themselves stay the Utility's job.
 //! When it is not running the window simply shows less.
 
@@ -62,25 +62,23 @@ pub struct Desk {
     /// The loaded profile's name, for reloading its lighting.
     pub profile: String,
     pub faders: Vec<FaderState>,
-    /// Which sources feed the Stream Mix, as (source, on).
-    pub stream_mix: Vec<(String, bool)>,
+    /// Which sources feed the Chat Mic, as (source, on).
+    pub chat_mic: Vec<(String, bool)>,
 }
 
 pub const MUTED_TO_ALL: &str = "MutedToAll";
 pub const UNMUTED: &str = "Unmuted";
-/// The routing table's name for the Stream Mix, which is input channels 1-2 on the Mac.
-pub const STREAM_MIX: &str = "BroadcastMix";
-/// What the Chat Mic carries. A Stream Mix limited to these is safe to hand to any app.
+/// The routing table's name for the Chat Mic: what Discord and other call apps hear.
+pub const CHAT_MIC: &str = "ChatMic";
+/// What the Chat Mic carries for the voice itself.
 const MIC_SOURCES: [&str; 2] = ["Microphone", "Samples"];
 /// What can be added to it from the window: the sound of the Mac's own channels.
 pub const FRIEND_SOURCES: [&str; 4] = ["Music", "Chat", "System", "Game"];
 
 impl Desk {
-    /// What the Stream Mix carries besides the mic. An app that ignores the channel
-    /// setting (Chrome does) reads the Stream Mix whatever input it was given, so
-    /// these are what a friend on a call would hear on top of the voice.
-    pub fn stream_mix_extras(&self) -> Vec<String> {
-        self.stream_mix
+    /// What the Chat Mic carries besides the mic: what a friend on a call hears on top of the voice.
+    pub fn chat_mic_extras(&self) -> Vec<String> {
+        self.chat_mic
             .iter()
             .filter(|(source, on)| *on && !MIC_SOURCES.contains(&source.as_str()))
             .map(|(source, _)| source.clone())
@@ -130,10 +128,9 @@ impl Connection {
         self.command(serde_json::json!({ "SetFaderMuteState": [fader, state] }))
     }
 
-    /// Routes `source` into the Stream Mix, or takes it out. On the Mac the Stream Mix is what
-    /// apps that ignore the channel setting hear, so this is what friends on a call hear.
-    pub fn set_stream_mix_source(&mut self, source: &str, on: bool) -> Result<(), UtilityError> {
-        self.command(serde_json::json!({ "SetRouter": [source, STREAM_MIX, on] }))
+    /// Routes `source` into the Chat Mic, or takes it out: what friends on a call hear.
+    pub fn set_chat_mic_source(&mut self, source: &str, on: bool) -> Result<(), UtilityError> {
+        self.command(serde_json::json!({ "SetRouter": [source, CHAT_MIC, on] }))
     }
 
     /// Writes the loaded profile to disk, as the Utility's own Save button does. Without it a
@@ -247,17 +244,17 @@ pub fn parse_desk(body: &str) -> Option<Desk> {
         })
         .collect();
     faders.sort_by(|a, b| a.letter.cmp(&b.letter));
-    let stream_mix = mixer
+    let chat_mic = mixer
         .get("router")?
         .as_object()?
         .iter()
-        .filter_map(|(source, outputs)| Some((source.clone(), outputs.get(STREAM_MIX)?.as_bool()?)))
+        .filter_map(|(source, outputs)| Some((source.clone(), outputs.get(CHAT_MIC)?.as_bool()?)))
         .collect();
     Some(Desk {
         serial: serial.clone(),
         profile: mixer.get("profile_name")?.as_str()?.to_string(),
         faders,
-        stream_mix,
+        chat_mic,
     })
 }
 
@@ -338,7 +335,7 @@ mod tests {
     fn reads_the_desk_a_show_has_to_put_back() {
         let body = r#"{"mixers":{"S1":{
             "profile_name":"JoFaTech",
-            "router":{"Microphone":{"BroadcastMix":true,"ChatMic":true},"Music":{"BroadcastMix":true,"ChatMic":false}},
+            "router":{"Microphone":{"BroadcastMix":true,"ChatMic":true},"Music":{"BroadcastMix":false,"ChatMic":true}},
             "fader_status":{
                 "B":{"channel":"Music","mute_state":"MutedToX"},
                 "A":{"channel":"Mic","mute_state":"Unmuted"}},
@@ -354,8 +351,8 @@ mod tests {
         assert_eq!(desk.faders[1].colour_top, "00FF00");
         assert_eq!(desk.faders[1].mute_state, "MutedToX");
         assert_eq!(desk.profile, "JoFaTech");
-        assert!(desk.stream_mix.contains(&("Music".to_string(), true)));
-        assert_eq!(desk.stream_mix_extras(), ["Music"]);
+        assert!(desk.chat_mic.contains(&("Music".to_string(), true)));
+        assert_eq!(desk.chat_mic_extras(), ["Music"]);
     }
 
     #[test]

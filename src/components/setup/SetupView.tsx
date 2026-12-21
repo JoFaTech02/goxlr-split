@@ -15,6 +15,13 @@ import {
   LIVE_LEVELS_HINT,
   LOGIN,
   LOGIN_HINT,
+  MIC_DRIVER,
+  MIC_DRIVER_ADD,
+  MIC_DRIVER_OFF_HINT,
+  MIC_DRIVER_ON_HINT,
+  MIC_DRIVER_OUTDATED_HINT,
+  MIC_DRIVER_REMOVE_CONFIRM,
+  MIC_DRIVER_UPDATE,
   PLACE_NAMES,
   QUIET,
   QUIET_HINT,
@@ -41,7 +48,7 @@ import {
   removeHint,
   setupOkLine,
 } from '../../lib/text'
-import type { Place, Theme } from '../../lib/types'
+import type { MicDriverState, Place, Theme } from '../../lib/types'
 import { btnDangerSmall, btnRemoveSmall, btnRestart, btnSecondarySmall, chip, chipProblem, hint, panel } from '../../lib/ui'
 import { useAppStore } from '../../stores/appStore'
 import { useDeviceStore, useExistingCount } from '../../stores/deviceStore'
@@ -55,6 +62,11 @@ const THEMES = Object.keys(THEME_NAMES) as Theme[]
 const PLACES = Object.keys(PLACE_NAMES) as Place[]
 /** How long Remove keeps asking before it goes back to normal. */
 const CONFIRM_MS = 4000
+const MIC_DRIVER_HINTS: Record<MicDriverState, string> = {
+  missing: MIC_DRIVER_OFF_HINT,
+  outdated: MIC_DRIVER_OUTDATED_HINT,
+  ready: MIC_DRIVER_ON_HINT,
+}
 
 /** Setup: the steps until they are all done, then one status line and the settings. */
 export function SetupView() {
@@ -169,6 +181,10 @@ function DeviceGroup() {
   const busy = useDeviceStore(s => s.busy)
   const setKeepDevices = useDeviceStore(s => s.setKeepDevices)
   const setUseDefaults = useDeviceStore(s => s.setUseDefaults)
+  const micDriver = useDeviceStore(s => s.overview?.micDriver ?? 'missing')
+  const installMicDriver = useDeviceStore(s => s.installMicDriver)
+  const removeMicDriver = useDeviceStore(s => s.removeMicDriver)
+  const removeDevices = useDeviceStore(s => s.removeDevices)
   const existing = useExistingCount()
   const save = useSave()
 
@@ -185,25 +201,49 @@ function DeviceGroup() {
       >
         <Switch id="use-defaults" checked={useDefaults} disabled={busy} onChange={on => void save(() => setUseDefaults(on))} />
       </Row>
+      <Row id="mic-driver" title={MIC_DRIVER} description={MIC_DRIVER_HINTS[micDriver]}>
+        <div className="flex shrink-0 gap-2">
+          {micDriver === 'outdated' && (
+            <button type="button" className={btnSecondarySmall} disabled={busy} onClick={() => void save(installMicDriver)}>
+              {MIC_DRIVER_UPDATE}
+            </button>
+          )}
+          {micDriver === 'missing' ? (
+            <button type="button" className={btnSecondarySmall} disabled={busy} onClick={() => void save(installMicDriver)}>
+              {MIC_DRIVER_ADD}
+            </button>
+          ) : (
+            <RemoveButton confirmLabel={MIC_DRIVER_REMOVE_CONFIRM} remove={removeMicDriver} />
+          )}
+        </div>
+      </Row>
       {existing > 0 && (
         <Row id="remove" title={REMOVE_TITLE} description={removeHint(existing)}>
-          <RemoveButton existing={existing} />
+          <RemoveButton confirmLabel={removeConfirm(existing)} remove={removeDevices} done={STATUS_REMOVED} />
         </Row>
       )}
     </Group>
   )
 }
 
-function RemoveButton({ existing }: { existing: number }) {
+type RemoveButtonProps = {
+  /** Shown on the second, red state of the button. */
+  confirmLabel: string
+  remove: () => Promise<void>
+  /** Status line after it worked. */
+  done?: string
+}
+
+/** Removing asks for a second click, so one stray click cannot take a device away. */
+function RemoveButton({ confirmLabel, remove, done }: RemoveButtonProps) {
   const busy = useDeviceStore(s => s.busy)
-  const removeDevices = useDeviceStore(s => s.removeDevices)
   const setStatus = useAppStore(s => s.setStatus)
   const [confirming, setConfirming] = useState(false)
   const timer = useRef<number | undefined>(undefined)
 
   useEffect(() => () => window.clearTimeout(timer.current), [])
 
-  const remove = useCallback(async () => {
+  const click = useCallback(async () => {
     window.clearTimeout(timer.current)
     if (!confirming) {
       setConfirming(true)
@@ -212,21 +252,21 @@ function RemoveButton({ existing }: { existing: number }) {
     }
     setConfirming(false)
     try {
-      await removeDevices()
-      setStatus({ kind: 'ok', text: STATUS_REMOVED })
+      await remove()
+      if (done) setStatus({ kind: 'ok', text: done })
     } catch (e) {
       setStatus({ kind: 'error', text: errorMessage(e) })
     }
-  }, [confirming, removeDevices, setStatus])
+  }, [confirming, remove, done, setStatus])
 
   return (
     <button
       type="button"
       className={`${confirming ? btnDangerSmall : btnRemoveSmall} shrink-0`}
-      onClick={remove}
+      onClick={click}
       disabled={busy}
     >
-      {confirming ? removeConfirm(existing) : REMOVE}
+      {confirming ? confirmLabel : REMOVE}
     </button>
   )
 }

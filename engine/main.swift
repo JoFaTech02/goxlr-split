@@ -1,4 +1,4 @@
-// goxlr-route — the audio engine inside GoXLR Split.
+// goxlr-route: the audio engine inside GoXLR Split.
 //
 // Per-app routing, the way Windows offers it and macOS does not: catch one
 // app's sound with a CoreAudio process tap (which also mutes the original),
@@ -10,7 +10,8 @@
 //                                      after --no-icon come without their icon: the caller has it.
 //   goxlr-route info <path to .app>    print that one app, as JSON, and exit
 //   goxlr-route run    read {"rules":[...]} and {"meters":true} lines on stdin,
-//                      write {"rules":[...]} state lines and {"levels":[...]} meter lines on stdout
+//                      write {"rules":[...]} state lines and {"levels":[...]} meter lines on stdout.
+//                      While an app reads Chat Mic (GoXLR), also feed it the GoXLR's Chat Mic.
 //
 // `run` exits when stdin closes, so it can never outlive the app that started
 // it. Its taps and devices are private to this process and vanish with it,
@@ -496,6 +497,188 @@ final class Route {
     }
 }
 
+// MARK: - The Chat Mic for apps that read only channels 1-2
+
+/// The Chat Mic aggregate wraps the whole GoXLR and only marks channels 3-4 as its pair; Discord and
+/// other Chromium apps read channels 1-2 anyway, which carry the Stream Mix. The Chat Mic driver
+/// adds a mic with nothing else on it. This copies the GoXLR's Chat Mic into the driver's hidden
+/// feed, and only while some app is reading that mic.
+let chatMicUID = "goxlr-split::ChatMic"
+let chatMicFeedUID = "goxlr-split::ChatMicFeed"
+/// 0-based channels of the GoXLR's input that carry the Chat Mic: inputs 3 and 4, as the Chat Mic
+/// aggregate also picks them.
+let goxlrChatMicChannels = (2, 3)
+
+/// Finds hidden devices too, which the device list leaves out.
+func translateUID(_ uid: String) -> AudioObjectID? {
+    var addr = address(kAudioHardwarePropertyTranslateUIDToDevice)
+    var cfUID = uid as CFString
+    var device = AudioObjectID(kAudioObjectUnknown)
+    var size = UInt32(MemoryLayout<AudioObjectID>.size)
+    let status = withUnsafeMutablePointer(to: &cfUID) { qualifier in
+        AudioObjectGetPropertyData(systemObject, &addr, UInt32(MemoryLayout<CFString>.size), qualifier, &size, &device)
+    }
+    return status == 0 && device != kAudioObjectUnknown ? device : nil
+}
+
+func isRunningSomewhere(_ device: AudioObjectID) -> Bool {
+    var addr = address(kAudioDevicePropertyDeviceIsRunningSomewhere)
+    var running: UInt32 = 0
+    var size = UInt32(MemoryLayout<UInt32>.size)
+    return AudioObjectGetPropertyData(device, &addr, 0, nil, &size, &running) == 0 && running != 0
+}
+
+/// The chat mic copy's buffer, in frames.
+let micBufferFrames: UInt32 = 128
+
+/// One private device: the GoXLR as clock and source, the feed as output. Copies two channels.
+final class MicCopy {
+    private var aggregate = AudioObjectID(kAudioObjectUnknown)
+    private var ioProc: AudioDeviceIOProcID?
+
+    init(goxlrUID: String) throws {
+        let description: [String: Any] = [
+            kAudioAggregateDeviceNameKey: "GoXLR Split chat mic",
+            kAudioAggregateDeviceUIDKey: "\(ourPrefix)chatmic::\(UUID().uuidString)",
+            kAudioAggregateDeviceIsPrivateKey: true,
+            kAudioAggregateDeviceIsStackedKey: false,
+            kAudioAggregateDeviceMainSubDeviceKey: goxlrUID,
+            kAudioAggregateDeviceSubDeviceListKey: [
+                [kAudioSubDeviceUIDKey: goxlrUID],
+                // The driver keeps its own clock; this keeps it in step with the GoXLR's.
+                [kAudioSubDeviceUIDKey: chatMicFeedUID, kAudioSubDeviceDriftCompensationKey: true],
+            ],
+        ]
+        var status = AudioHardwareCreateAggregateDevice(description as CFDictionary, &aggregate)
+        guard status == 0 else { throw RouteError(message: "macOS refused the chat mic device (error \(status))") }
+
+        let goxlr = deviceID(forUID: goxlrUID)
+        let goxlrOutputs = goxlr.map { objectList($0, kAudioDevicePropertyStreams, kAudioObjectPropertyScopeOutput).count } ?? 0
+        let outputs = objectList(aggregate, kAudioDevicePropertyStreams, kAudioObjectPropertyScopeOutput).count
+        guard outputs > goxlrOutputs else {
+            stop()
+            throw RouteError(message: "The chat mic feed is missing from its device.")
+        }
+        let (left, right) = goxlrChatMicChannels
+
+        status = AudioDeviceCreateIOProcIDWithBlock(&ioProc, aggregate, nil) { _, inputData, _, outputData, _ in
+            // Real-time thread: no allocation, no locks, no Swift arrays.
+            let output = UnsafeMutableAudioBufferListPointer(outputData)
+            for buffer in output {
+                if let data = buffer.mData { memset(data, 0, Int(buffer.mDataByteSize)) }
+            }
+            let input = UnsafeMutableAudioBufferListPointer(UnsafeMutablePointer(mutating: inputData))
+            // Where the two mic channels sit among the GoXLR's input buffers.
+            var leftData: UnsafeMutablePointer<Float>?, leftStride = 1, leftAt = 0
+            var rightData: UnsafeMutablePointer<Float>?, rightStride = 1, rightAt = 0
+            var frames = 0
+            var first = 0
+            for buffer in input {
+                let channels = Int(buffer.mNumberChannels)
+                defer { first += channels }
+                guard channels > 0, let data = buffer.mData?.assumingMemoryBound(to: Float.self) else { continue }
+                if left >= first, left < first + channels {
+                    leftData = data; leftStride = channels; leftAt = left - first
+                    frames = Int(buffer.mDataByteSize) / (MemoryLayout<Float>.size * channels)
+                }
+                if right >= first, right < first + channels {
+                    rightData = data; rightStride = channels; rightAt = right - first
+                }
+            }
+            guard let leftData, let rightData, output.count > goxlrOutputs,
+                  let out = output[goxlrOutputs].mData?.assumingMemoryBound(to: Float.self) else { return }
+            let feed = output[goxlrOutputs]
+            let channels = max(Int(feed.mNumberChannels), 1)
+            let count = min(frames, Int(feed.mDataByteSize) / (MemoryLayout<Float>.size * channels))
+            for frame in 0..<count {
+                out[frame * channels] = leftData[frame * leftStride + leftAt]
+                if channels > 1 { out[frame * channels + 1] = rightData[frame * rightStride + rightAt] }
+            }
+        }
+        guard status == 0, let ioProc else {
+            stop()
+            throw RouteError(message: "macOS refused the chat mic callback (error \(status))")
+        }
+        // Only the feed is written; the GoXLR's own outputs stay off.
+        setStreamUsage(aggregate, ioProc, scope: kAudioObjectPropertyScopeOutput,
+                       on: (0..<outputs).map { $0 >= goxlrOutputs })
+        // Every buffer sits once on the way in and once on the way out, so its size is the
+        // delay. 128 frames is 2.7 ms at 48 kHz: about 7 ms in all instead of 25 at the
+        // default 512. Measured with no extra overloads on the GoXLR.
+        var frames = micBufferFrames
+        var bufferAddr = address(kAudioDevicePropertyBufferFrameSize)
+        AudioObjectSetPropertyData(aggregate, &bufferAddr, 0, nil, UInt32(MemoryLayout<UInt32>.size), &frames)
+        status = AudioDeviceStart(aggregate, ioProc)
+        guard status == 0 else {
+            stop()
+            throw RouteError(message: "The chat mic would not start (error \(status))")
+        }
+    }
+
+    func stop() {
+        if aggregate != kAudioObjectUnknown {
+            if let ioProc {
+                AudioDeviceStop(aggregate, ioProc)
+                AudioDeviceDestroyIOProcID(aggregate, ioProc)
+            }
+            AudioHardwareDestroyAggregateDevice(aggregate)
+            aggregate = AudioObjectID(kAudioObjectUnknown)
+        }
+        ioProc = nil
+    }
+}
+
+/// Runs the copy while an app reads Chat Mic (GoXLR), and not otherwise.
+final class ChatMic {
+    private var copy: MicCopy?
+    private var watched = AudioObjectID(kAudioObjectUnknown)
+    private var listener: AudioObjectPropertyListenerBlock?
+
+    /// Call when devices change: the driver may have come or gone, the GoXLR too.
+    func update() {
+        let mic = translateUID(chatMicUID)
+        if mic != watched {
+            unwatch()
+            if let mic {
+                var addr = address(kAudioDevicePropertyDeviceIsRunningSomewhere)
+                let block: AudioObjectPropertyListenerBlock = { [weak self] _, _ in self?.update() }
+                if AudioObjectAddPropertyListenerBlock(mic, &addr, DispatchQueue.main, block) == 0 {
+                    watched = mic
+                    listener = block
+                }
+            }
+        }
+        let wanted = mic.map(isRunningSomewhere) ?? false
+        guard wanted, let goxlr = goxlrUID() else {
+            copy?.stop()
+            copy = nil
+            return
+        }
+        if copy == nil {
+            do {
+                copy = try MicCopy(goxlrUID: goxlr)
+            } catch {
+                FileHandle.standardError.write(Data("\(error)\n".utf8))
+            }
+        }
+    }
+
+    func stop() {
+        unwatch()
+        copy?.stop()
+        copy = nil
+    }
+
+    private func unwatch() {
+        if watched != kAudioObjectUnknown, let listener {
+            var addr = address(kAudioDevicePropertyDeviceIsRunningSomewhere)
+            AudioObjectRemovePropertyListenerBlock(watched, &addr, DispatchQueue.main, listener)
+        }
+        watched = AudioObjectID(kAudioObjectUnknown)
+        listener = nil
+    }
+}
+
 // MARK: - The engine
 
 /// A line from the app. Either field may be absent.
@@ -634,8 +817,13 @@ func listen(_ selector: AudioObjectPropertySelector, _ handler: @escaping () -> 
 
 func run() -> Never {
     let engine = Engine()
+    let chatMic = ChatMic()
+    chatMic.update()
     listen(kAudioHardwarePropertyProcessObjectList) { engine.reconcileSoon() }
-    listen(kAudioHardwarePropertyDevices) { engine.reconcileSoon() }
+    listen(kAudioHardwarePropertyDevices) {
+        engine.reconcileSoon()
+        chatMic.update()
+    }
     listen(kAudioHardwarePropertyDefaultOutputDevice) { engine.reconcileSoon() }
 
     // Leave cleanly when asked, so no app is left muted for even a moment.
@@ -643,6 +831,7 @@ func run() -> Never {
     let terminate = DispatchSource.makeSignalSource(signal: SIGTERM, queue: .main)
     terminate.setEventHandler {
         engine.stopAll()
+        chatMic.stop()
         exit(0)
     }
     terminate.resume()
@@ -659,6 +848,7 @@ func run() -> Never {
         // stdin closed: the app that started us is gone.
         DispatchQueue.main.async {
             engine.stopAll()
+            chatMic.stop()
             exit(0)
         }
     }

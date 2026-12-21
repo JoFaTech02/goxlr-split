@@ -25,6 +25,8 @@ export const tauriApi: Api = {
   setDesign: (theme, liveLevels) => invoke<Overview>('set_design', { theme, liveLevels }),
   setShowIn: place => invoke<Overview>('set_show_in', { place }),
   setFriendsHear: (source, on) => invoke<Overview>('set_friends_hear', { source, on }),
+  installMicDriver: () => invoke<Overview>('install_mic_driver'),
+  removeMicDriver: () => invoke<Overview>('remove_mic_driver'),
   dismissSuggestion: bundleId => invoke<Overview>('dismiss_suggestion', { bundleId }),
   pickApp: () => invoke<PickedApp | null>('pick_app'),
 

@@ -30,7 +30,7 @@ const TEXT_NOT_FOUND: &str = "GoXLR not found";
 const UTILITY_APP: &str = "GoXLR Utility";
 
 /// The colour behind the transparent title bar. It must match the page's top bar.
-const LIGHT_BACKGROUND: (u8, u8, u8) = (255, 255, 255);
+const LIGHT_BACKGROUND: (u8, u8, u8) = (245, 245, 247);
 const DARK_BACKGROUND: (u8, u8, u8) = (27, 27, 30);
 
 /// What the menu last said, so an unchanged menu is left alone. Replacing it while
@@ -187,14 +187,20 @@ fn open_window(app: &AppHandle, screenshot: bool) -> tauri::Result<()> {
             else {
                 return Ok(());
             };
-            let builder = WebviewWindowBuilder::from_config(app, config)?;
-            if screenshot {
-                builder
-                    .initialization_script(screenshot_flag(&app.state::<AppSettings>().get().theme))
-                    .build()?
-            } else {
-                builder.build()?
+            // Built in the saved theme, and the page gets it before its own code runs, so a
+            // dark window never opens light for a moment.
+            let theme = app.state::<AppSettings>().get().theme;
+            let (window_theme, background) = design(&theme);
+            let mut builder = WebviewWindowBuilder::from_config(app, config)?
+                .theme(window_theme)
+                .initialization_script(page_theme(&theme));
+            if let Some(background) = background {
+                builder = builder.background_color(background);
             }
+            if screenshot {
+                builder = builder.initialization_script(screenshot_flag(&theme));
+            }
+            builder.build()?
         }
     };
     apply_design(app);
@@ -233,17 +239,26 @@ pub fn apply_design(app: &AppHandle) {
     let Some(window) = app.get_webview_window(MAIN_WINDOW) else {
         return;
     };
-    let settings = app.state::<AppSettings>().get();
-    let (theme, background) = match settings.theme.as_str() {
-        "dark" => (Some(tauri::Theme::Dark), Some(DARK_BACKGROUND)),
-        "light" => (Some(tauri::Theme::Light), Some(LIGHT_BACKGROUND)),
-        // Follow the Mac. The title bar then brings its own matching background.
-        _ => (None, None),
-    };
+    let (theme, background) = design(&app.state::<AppSettings>().get().theme);
     report(window.set_theme(theme));
-    report(
-        window.set_background_color(background.map(|(r, g, b)| tauri::window::Color(r, g, b, 255))),
-    );
+    report(window.set_background_color(background));
+}
+
+/// The title bar's look and the colour behind the page for a saved theme. "system" follows
+/// the Mac: the title bar then brings its own matching background.
+fn design(theme: &str) -> (Option<tauri::Theme>, Option<tauri::window::Color>) {
+    let color = |(r, g, b): (u8, u8, u8)| Some(tauri::window::Color(r, g, b, 255));
+    match theme {
+        "dark" => (Some(tauri::Theme::Dark), color(DARK_BACKGROUND)),
+        "light" => (Some(tauri::Theme::Light), color(LIGHT_BACKGROUND)),
+        _ => (None, None),
+    }
+}
+
+/// Sets the page's theme before any of its own code runs, as `App.tsx` does once it has loaded.
+fn page_theme(theme: &str) -> String {
+    let theme = serde_json::to_string(theme).unwrap_or_else(|_| "\"light\"".into());
+    format!("document.documentElement.dataset.theme = {theme};")
 }
 
 /// Screenshot mode, as the page sees it. It keeps the theme from the settings, so the page

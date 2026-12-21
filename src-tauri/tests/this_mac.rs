@@ -99,7 +99,7 @@ fn the_router_passes_level_reports_on() {
         right: 4,
     }];
     router
-        .sync(&rules, move |report| {
+        .sync(&rules, false, move |report| {
             match report {
                 Some(_) => l.fetch_add(1, Ordering::SeqCst),
                 None => s.fetch_add(1, Ordering::SeqCst),
