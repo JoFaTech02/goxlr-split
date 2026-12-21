@@ -16,6 +16,8 @@ const REQUEST: &[u8] = b"GET /api/get-devices HTTP/1.0\r\nHost: localhost\r\n\r\
 const COMMAND_PATH: &str = "/api/command";
 const COMMAND_OK: &str = "\"Ok\"";
 const TIMEOUT: Duration = Duration::from_millis(400);
+/// A command answers once it is done. Loading a whole profile took 0.47 s on a GoXLR Full.
+const COMMAND_TIMEOUT: Duration = Duration::from_secs(3);
 const FULL_VOLUME: f64 = 255.0;
 
 /// One of the GoXLR's output channels, as the mixer currently has it set up.
@@ -116,8 +118,12 @@ pub struct Connection {
 
 impl Connection {
     pub fn open(serial: &str) -> Result<Self, UtilityError> {
+        let stream = connect().ok_or(UtilityError::NotRunning)?;
+        stream
+            .set_read_timeout(Some(COMMAND_TIMEOUT))
+            .map_err(|_| UtilityError::NotRunning)?;
         Ok(Self {
-            stream: BufReader::new(connect().ok_or(UtilityError::NotRunning)?),
+            stream: BufReader::new(stream),
             serial: serial.to_string(),
         })
     }
