@@ -120,7 +120,8 @@ export function Board() {
     <div className="relative flex h-full min-h-0 flex-col gap-3">
       <ul
         aria-hidden={!connected}
-        className={`grid min-h-0 flex-1 gap-2 ${connected ? '' : `${dimmed} pointer-events-none blur-sm`}`}
+        // Comes back slower than it goes, so reconnecting reads as the desk opening up again.
+        className={`grid min-h-0 flex-1 gap-2 transition-[opacity,filter] ease-out ${connected ? 'duration-500' : `${dimmed} pointer-events-none blur-sm duration-300`}`}
         style={{ gridTemplateColumns: `repeat(${Math.max(strips.length, 1)}, minmax(0, 1fr))` }}
       >
         {strips.map(channel =>
@@ -140,24 +141,28 @@ export function Board() {
           ),
         )}
       </ul>
-      {connected ? (
-        <p className={`${hint} px-1`}>
-          {!utilityOn ? UTILITY_OFF : anyRouted ? BOARD_HINT : BOARD_FIRST_USE}
-          {hiddenSome ? ` ${HIDDEN_CHANNELS_HINT}` : ''}
-        </p>
-      ) : (
-        <Unplugged />
-      )}
+      <p aria-hidden={!connected} className={`${hint} px-1 transition-opacity duration-300 ${connected ? '' : 'opacity-0'}`}>
+        {!utilityOn ? UTILITY_OFF : anyRouted ? BOARD_HINT : BOARD_FIRST_USE}
+        {hiddenSome ? ` ${HIDDEN_CHANNELS_HINT}` : ''}
+      </p>
+      <Unplugged shown={!connected} />
       <AddAppDialog outputs={outputs} />
     </div>
   )
 }
 
 /** Over the dimmed board while the GoXLR is gone, so it cannot be mistaken for a quiet desk. */
-function Unplugged() {
+/** Always there, so it can fade out as well as in. */
+function Unplugged({ shown }: { shown: boolean }) {
   return (
-    <div role="status" className="absolute inset-0 flex items-center justify-center p-6">
-      <div className={`${panel} flex max-w-sm flex-col items-center gap-2 px-6 py-5 text-center`}>
+    <div
+      role="status"
+      aria-hidden={!shown}
+      className={`pointer-events-none absolute inset-0 flex items-center justify-center p-6 transition-opacity ease-out ${shown ? 'opacity-100 delay-100 duration-300' : 'opacity-0 duration-200'}`}
+    >
+      <div
+        className={`${panel} flex max-w-sm flex-col items-center gap-2 px-6 py-5 text-center transition-transform ease-out ${shown ? 'translate-y-0 scale-100 delay-100 duration-300' : 'translate-y-1 scale-[0.98] duration-200'}`}
+      >
         <Unplug className="size-7 text-warning" strokeWidth={1.5} />
         <p className="text-title font-semibold text-ink">{GOXLR_NOT_FOUND}</p>
         <p className="text-body text-ink-muted">{GOXLR_UNPLUGGED_HINT}</p>
