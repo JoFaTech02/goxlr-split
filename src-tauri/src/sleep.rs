@@ -44,14 +44,14 @@ pub fn sleep() -> Result<(), UtilityError> {
     }
     let mut connection = Connection::open(&desk.serial)?;
     // All faders in one go, like a desk powering down. Small steps made the motors stutter.
-    // The lights go once they have landed.
+    // The knobs turn down while they glide, so every light goes at once when they land.
     for fader in &desk.faders {
         connection.set_volume_raw(&fader.channel, 0)?;
     }
-    std::thread::sleep(GLIDE);
     for knob in EFFECT_KNOBS {
         connection.set_effect_amount(knob, 0)?;
     }
+    std::thread::sleep(GLIDE);
     connection.load_profile_colours(SLEEP_PROFILE)
 }
 
