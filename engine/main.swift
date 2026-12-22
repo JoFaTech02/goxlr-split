@@ -235,6 +235,20 @@ func playbackTarget(of processes: [AudioObjectID]) -> (uid: String, left: Int, r
     return nil
 }
 
+func defaultOutputUID() -> String? {
+    var addr = address(kAudioHardwarePropertyDefaultOutputDevice)
+    var device = AudioObjectID(kAudioObjectUnknown)
+    var size = UInt32(MemoryLayout<AudioObjectID>.size)
+    guard AudioObjectGetPropertyData(systemObject, &addr, 0, nil, &size, &device) == 0,
+          device != kAudioObjectUnknown else { return nil }
+    return stringProperty(device, kAudioDevicePropertyDeviceUID)
+}
+
+/// Sound sent here ends up on the GoXLR: the GoXLR itself or one of the split devices that wrap it.
+func reachesGoXLR(_ uid: String, goxlrUID: String) -> Bool {
+    uid == goxlrUID || uid.hasPrefix(ourPrefix)
+}
+
 /// Turns streams of one IO callback on or off. A stream that is off is never read from the
 /// hardware, so the GoXLR's 23 inputs cost nothing and the Mac does not count us as using the mic.
 func setStreamUsage(_ device: AudioObjectID, _ proc: AudioDeviceIOProcID, scope: AudioObjectPropertyScope, on: [Bool]) {
@@ -827,14 +841,19 @@ final class Engine {
         for rule in rules {
             let appPIDs = pids(ofApp: rule.bundleId)
             let wanted = processes.filter { belongs($0, to: rule.bundleId, appPIDs: appPIDs) }.map(\.object).sorted()
+            let target = playbackTarget(of: wanted)?.uid
             if let route = routes[rule.bundleId] {
-                if route.processes == wanted, route.sourceUID == playbackTarget(of: wanted)?.uid { continue }
+                if route.processes == wanted, route.sourceUID == target { continue }
                 // A helper process came or went, or the app moved to another output.
                 // The tap names its processes and its device, so it is rebuilt.
                 route.stop()
                 routes[rule.bundleId] = nil
             }
             if wanted.isEmpty { continue }
+            // An app sent to another device is left alone and plays there. It goes back
+            // to its fader when it is sent to the GoXLR again. An app with no output yet follows
+            // the Mac's.
+            guard let heading = target ?? defaultOutputUID(), reachesGoXLR(heading, goxlrUID: goxlr) else { continue }
             do {
                 routes[rule.bundleId] = try Route(rule: rule, processes: wanted, goxlrUID: goxlr) { [weak self] in
                     self?.reconcileSoon()

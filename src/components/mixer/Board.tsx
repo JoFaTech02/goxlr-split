@@ -334,6 +334,8 @@ function MicStrip({ channel, utilityOn }: { channel: MixerChannel; utilityOn: bo
   const setFriendsHear = useDeviceStore(s => s.setFriendsHear)
   const setStatus = useAppStore(s => s.setStatus)
   const isChatMic = ours || (input?.startsWith('Chat Mic') ?? false)
+  // Only another GoXLR input carries your music. A headset or the Mac's own mic is just a mic.
+  const wrong = !isChatMic && (input?.includes('GoXLR') ?? false)
 
   const toggle = useCallback(
     async (source: string, on: boolean) => {
@@ -356,17 +358,18 @@ function MicStrip({ channel, utilityOn }: { channel: MixerChannel; utilityOn: bo
             className="flex min-h-9 items-center gap-2 rounded-[8px] border border-line bg-raised-soft px-2.5 py-1"
             title={input ?? undefined}
           >
-            {isChatMic ? (
-              <Mic className="size-4 shrink-0 text-ink-muted" strokeWidth={1.75} />
-            ) : (
+            {wrong ? (
               <TriangleAlert className="size-4 shrink-0 text-warning" strokeWidth={1.75} />
+            ) : (
+              <Mic className="size-4 shrink-0 text-ink-muted" strokeWidth={1.75} />
             )}
-            <span className={`${chipName} ${isChatMic ? 'text-ink' : 'text-warning'}`}>
+            {/* One line, whatever the device is called: a long name must not push the switches away. */}
+            <span className={`min-w-0 truncate text-body leading-[18px] font-medium ${wrong ? 'text-warning' : 'text-ink'}`}>
               {input ? shortDevice(input) : MIC_NONE}
             </span>
           </div>
         </div>
-        {!isChatMic && <p className={`${hint} px-0.5`}>{MIC_WRONG_HINT}</p>}
+        {wrong && <p className={`${hint} px-0.5`}>{MIC_WRONG_HINT}</p>}
 
         {/* The Chat Mic column of the GoXLR's routing table: what friends on a call hear. */}
         {utilityOn && extras && (
