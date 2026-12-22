@@ -10,13 +10,8 @@ use crate::utility::{self, Connection, Desk, UtilityError, EFFECT_KNOBS};
 
 /// The Utility profile whose colours mean "dark". TC-Helicon ships one by this name.
 pub const SLEEP_PROFILE: &str = "Sleep";
-/// The faders sink together in this many small steps, like a desk powering down. One jump to 0
-/// sends every motor at full speed at once, which looked abrupt.
-const SINK_STEPS: u32 = 15;
-/// Between two steps: 15 of them take 1.5 s.
-const SINK_STEP: Duration = Duration::from_millis(100);
-/// For the motors to settle after the last step, before the lights go.
-const SETTLE: Duration = Duration::from_millis(300);
+/// How long a motor fader takes to glide to the bottom, before the lights go.
+const GLIDE: Duration = Duration::from_millis(1000);
 
 /// The desk as it was when it went to sleep. None while it is awake.
 static ASLEEP: Mutex<Option<Desk>> = Mutex::new(None);
@@ -48,25 +43,16 @@ pub fn sleep() -> Result<(), UtilityError> {
         *asleep = Some(desk.clone());
     }
     let mut connection = Connection::open(&desk.serial)?;
-    // All faders together, a little lower each step, then the lights once they have landed.
-    for step in 1..=SINK_STEPS {
-        for fader in &desk.faders {
-            connection.set_volume_raw(&fader.channel, sunk(fader.volume, step, SINK_STEPS))?;
-        }
-        std::thread::sleep(SINK_STEP);
+    // All faders in one go, like a desk powering down. Small steps made the motors stutter.
+    // The lights go once they have landed.
+    for fader in &desk.faders {
+        connection.set_volume_raw(&fader.channel, 0)?;
     }
-    std::thread::sleep(SETTLE);
+    std::thread::sleep(GLIDE);
     for knob in EFFECT_KNOBS {
         connection.set_effect_amount(knob, 0)?;
     }
     connection.load_profile_colours(SLEEP_PROFILE)
-}
-
-/// Where a fader that started at `from` stands after `step` of `steps`. Eases out, so the faders
-/// slow down as they reach the bottom, and ends at exactly 0.
-fn sunk(from: u8, step: u32, steps: u32) -> u8 {
-    let left = 1.0 - f64::from(step.min(steps)) / f64::from(steps.max(1));
-    (f64::from(from) * left * left).round() as u8
 }
 
 pub fn wake() -> Result<(), UtilityError> {
@@ -94,15 +80,6 @@ mod tests {
             chat_mic: Vec::new(),
             profiles: profiles.iter().map(|p| p.to_string()).collect(),
         }
-    }
-
-    #[test]
-    fn faders_sink_steadily_to_exactly_zero() {
-        let path: Vec<u8> = (1..=SINK_STEPS).map(|step| sunk(255, step, SINK_STEPS)).collect();
-        assert!(path[0] < 255);
-        assert!(path.windows(2).all(|w| w[1] <= w[0]));
-        assert_eq!(path.last(), Some(&0));
-        assert_eq!(sunk(0, 3, SINK_STEPS), 0);
     }
 
     #[test]
