@@ -1,6 +1,6 @@
 [package]
 name = "goxlr-split"
-version = "1.0.0"
+version = "1.0.1"
 description = "Splits the GoXLR into separate macOS audio devices, the way the Windows driver does"
 authors = ["JoFaTech02"]
 edition = "2021"
