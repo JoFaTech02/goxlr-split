@@ -74,9 +74,17 @@ const PROP_DEVICES: u32 = fourcc(b"dev#");
 const PROP_NAME: u32 = fourcc(b"lnam");
 const PROP_DEVICE_UID: u32 = fourcc(b"uid ");
 const PROP_STEREO_PAIR: u32 = fourcc(b"dch2");
+const PROP_TRANSPORT: u32 = fourcc(b"tran");
+const PROP_STREAMS: u32 = fourcc(b"stm#");
 const PROP_SUB_DEVICES: u32 = fourcc(b"grup");
 const PROP_DEFAULT_OUTPUT: u32 = fourcc(b"dOut");
 const PROP_DEFAULT_INPUT: u32 = fourcc(b"dIn ");
+
+pub const TRANSPORT_BUILT_IN: u32 = fourcc(b"bltn");
+pub const TRANSPORT_USB: u32 = fourcc(b"usb ");
+pub const TRANSPORT_VIRTUAL: u32 = fourcc(b"virt");
+const TRANSPORT_AGGREGATE: u32 = fourcc(b"grup");
+const TRANSPORT_UNKNOWN: u32 = 0;
 
 const KEY_NAME: &str = "name";
 const KEY_UID: &str = "uid";
@@ -108,7 +116,7 @@ impl Direction {
 }
 
 /// What the rest of the app needs to know about one audio device.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Snapshot {
     pub id: DeviceId,
     pub uid: String,
@@ -117,6 +125,29 @@ pub struct Snapshot {
     pub sub_devices: Vec<String>,
     pub output_pair: Option<(u32, u32)>,
     pub input_pair: Option<(u32, u32)>,
+    /// How it is connected, one of the TRANSPORT values.
+    pub transport: u32,
+    pub outputs: bool,
+    pub inputs: bool,
+}
+
+impl Snapshot {
+    /// Whether sound can go this way through it.
+    pub fn has(&self, direction: Direction) -> bool {
+        match direction {
+            Direction::Output => self.outputs,
+            Direction::Input => self.inputs,
+        }
+    }
+
+    pub fn is_built_in(&self) -> bool {
+        self.transport == TRANSPORT_BUILT_IN
+    }
+
+    /// Real hardware, not something an app made up.
+    pub fn is_physical(&self) -> bool {
+        ![TRANSPORT_VIRTUAL, TRANSPORT_AGGREGATE, TRANSPORT_UNKNOWN].contains(&self.transport)
+    }
 }
 
 fn address(selector: u32, scope: u32) -> PropertyAddress {
@@ -219,6 +250,37 @@ fn stereo_pair(id: DeviceId, direction: Direction) -> Option<(u32, u32)> {
     (status == 0).then_some((pair[0], pair[1]))
 }
 
+fn transport(id: DeviceId) -> u32 {
+    let addr = address(PROP_TRANSPORT, SCOPE_GLOBAL);
+    let mut value = TRANSPORT_UNKNOWN;
+    let mut size = size_of::<u32>() as u32;
+    // SAFETY: `value` is the single UInt32 this property returns.
+    let status = unsafe {
+        AudioObjectGetPropertyData(
+            id,
+            &addr,
+            0,
+            std::ptr::null(),
+            &mut size,
+            (&raw mut value).cast(),
+        )
+    };
+    if status == 0 {
+        value
+    } else {
+        TRANSPORT_UNKNOWN
+    }
+}
+
+fn has_streams(id: DeviceId, direction: Direction) -> bool {
+    let addr = address(PROP_STREAMS, direction.scope());
+    let mut size = 0u32;
+    // SAFETY: the address and size pointers are valid for the duration of the call.
+    let status =
+        unsafe { AudioObjectGetPropertyDataSize(id, &addr, 0, std::ptr::null(), &mut size) };
+    status == 0 && size > 0
+}
+
 pub fn snapshots() -> Vec<Snapshot> {
     device_ids()
         .into_iter()
@@ -230,6 +292,9 @@ pub fn snapshots() -> Vec<Snapshot> {
                 sub_devices: sub_devices(id),
                 output_pair: stereo_pair(id, Direction::Output),
                 input_pair: stereo_pair(id, Direction::Input),
+                transport: transport(id),
+                outputs: has_streams(id, Direction::Output),
+                inputs: has_streams(id, Direction::Input),
             })
         })
         .collect()
