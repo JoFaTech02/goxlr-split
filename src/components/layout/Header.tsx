@@ -1,5 +1,5 @@
-import { Moon, Plus, Sun } from 'lucide-react'
-import { useCallback } from 'react'
+import { LoaderCircle, Moon, Plus, Sun } from 'lucide-react'
+import { useCallback, useState } from 'react'
 import { errorMessage } from '../../lib/api'
 import {
   ADD_APP,
@@ -7,6 +7,7 @@ import {
   GOXLR_NOT_FOUND,
   REPAIR,
   SLEEP,
+  SLEEPING,
   SLEEP_NO_PROFILE_TITLE,
   SLEEP_TITLE,
   STATUS_CREATED,
@@ -14,6 +15,7 @@ import {
   VIEW_MIXER,
   VIEW_SETUP,
   WAKE,
+  WAKING,
   WAKE_TITLE,
   goxlrConnected,
 } from '../../lib/text'
@@ -58,13 +60,20 @@ export function Header() {
     }
   }, [fixAction, createDevices, setStatus])
 
+  // Going to sleep takes a few seconds while the faders come down one by one. The button says
+  // so the whole time, instead of looking stuck.
+  const [switching, setSwitching] = useState<'sleep' | 'wake' | null>(null)
   const switchSleep = useCallback(async () => {
+    if (switching) return
+    setSwitching(asleep ? 'wake' : 'sleep')
     try {
       await setAsleep(!asleep)
     } catch (e) {
       setStatus({ kind: 'error', text: errorMessage(e) })
+    } finally {
+      setSwitching(null)
     }
-  }, [asleep, setAsleep, setStatus])
+  }, [asleep, switching, setAsleep, setStatus])
 
   return (
     <header
@@ -92,11 +101,18 @@ export function Header() {
             type="button"
             className={btnSecondarySmall}
             onClick={switchSleep}
-            disabled={busy || (!canSleep && !asleep)}
+            disabled={!switching && (busy || (!canSleep && !asleep))}
+            aria-busy={switching !== null}
             title={asleep ? WAKE_TITLE : canSleep ? SLEEP_TITLE : SLEEP_NO_PROFILE_TITLE}
           >
-            {asleep ? <Sun className="size-3.5" strokeWidth={2} /> : <Moon className="size-3.5" strokeWidth={2} />}
-            {asleep ? WAKE : SLEEP}
+            {switching ? (
+              <LoaderCircle className="size-3.5 animate-spin" strokeWidth={2} />
+            ) : asleep ? (
+              <Sun className="size-3.5" strokeWidth={2} />
+            ) : (
+              <Moon className="size-3.5" strokeWidth={2} />
+            )}
+            {switching === 'sleep' ? SLEEPING : switching === 'wake' ? WAKING : asleep ? WAKE : SLEEP}
           </button>
         )}
         {goxlr && (
