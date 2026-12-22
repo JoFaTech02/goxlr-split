@@ -83,7 +83,7 @@ export const removeConfirm = (n: number) => `Remove all ${n}?`
 export const STATUS_REMOVED = 'Removed. "Keep devices in place" is now off.'
 
 export const KEEP = 'Keep devices in place'
-export const KEEP_HINT = 'Puts them back when the GoXLR is plugged in.'
+export const KEEP_HINT = 'Repairs them if they go missing or you change USB port.'
 export const DEFAULTS = 'Use System and Chat Mic as the Mac\'s defaults'
 export const DEFAULTS_HINT = 'Apps that do not choose for themselves play on System and hear the Chat Mic.'
 const NONE = 'none'
