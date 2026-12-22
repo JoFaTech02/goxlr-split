@@ -43,6 +43,7 @@ GoXLR Split fills that gap. It is not a second mixer: faders, mutes, effects and
 - **Chat Mic for Discord:** a small audio driver adds a two-channel Chat Mic with only the GoXLR's Chat Mic on it. Discord and Chrome read only the first two channels of a mic, so the Chat Mic made from the whole GoXLR gave them the Stream Mix. Added from Setup, with the Mac's password, and removed the same way.
 - **Others also hear:** one switch per channel for what people in a call hear on top of your voice: the Chat Mic column of the GoXLR's routing.
 - **Mac defaults:** sets System as the Mac's output and Chat Mic as its input, for every app that does not choose for itself.
+- **Sleep:** one button loads your Sleep profile in the GoXLR Utility, with the lights off and the faders down. Wake loads your own profile again.
 - **Fader show:** a silent wave across the motorised faders with a colour sweep. Positions, mutes and lights are put back afterwards.
 - **Out of the way:** lives in the menu bar, the Dock, or both. Closing the window unloads it. Light and dark themes, both checked against WCAG AA.
 
