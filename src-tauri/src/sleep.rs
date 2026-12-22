@@ -3,15 +3,12 @@
 //! all blinks. Waking loads the profile as it is saved. Sleep itself is never saved into it.
 
 use std::sync::Mutex;
-use std::time::Duration;
 
 use crate::show;
 use crate::utility::{self, Connection, Desk, UtilityError, EFFECT_KNOBS};
 
 /// The Utility profile whose colours mean "dark". TC-Helicon ships one by this name.
 pub const SLEEP_PROFILE: &str = "Sleep";
-/// How long a motor fader takes to glide to the bottom, before the lights go.
-const GLIDE: Duration = Duration::from_millis(1000);
 
 /// The desk as it was when it went to sleep. None while it is awake.
 static ASLEEP: Mutex<Option<Desk>> = Mutex::new(None);
@@ -43,16 +40,16 @@ pub fn sleep() -> Result<(), UtilityError> {
         *asleep = Some(desk.clone());
     }
     let mut connection = Connection::open(&desk.serial)?;
-    // All faders in one go, like a desk powering down. Small steps made the motors stutter.
-    // The knobs turn down while they glide, so every light goes at once when they land.
+    // All faders in one go, like a desk powering down, and the lights right behind them, as
+    // waking does in a single command. Small steps made the motors stutter.
     for fader in &desk.faders {
         connection.set_volume_raw(&fader.channel, 0)?;
     }
+    connection.load_profile_colours(SLEEP_PROFILE)?;
     for knob in EFFECT_KNOBS {
         connection.set_effect_amount(knob, 0)?;
     }
-    std::thread::sleep(GLIDE);
-    connection.load_profile_colours(SLEEP_PROFILE)
+    Ok(())
 }
 
 pub fn wake() -> Result<(), UtilityError> {
