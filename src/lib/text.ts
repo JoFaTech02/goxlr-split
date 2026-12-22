@@ -116,7 +116,7 @@ export const SLEEP = 'Sleep'
 export const WAKE = 'Wake'
 export const SLEEPING = 'Sleeping…'
 export const WAKING = 'Waking…'
-export const SLEEP_TITLE = 'Lights off, faders down, voice effects centred'
+export const SLEEP_TITLE = 'Loads your Sleep profile: lights off, faders down'
 export const WAKE_TITLE = 'Loads your profile as saved'
 export const SLEEP_NO_PROFILE_TITLE = 'Needs a profile named Sleep in the GoXLR Utility'
 

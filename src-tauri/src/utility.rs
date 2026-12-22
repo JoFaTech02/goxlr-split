@@ -76,9 +76,6 @@ pub struct Desk {
     pub profiles: Vec<String>,
 }
 
-/// The voice effect knobs, as the Utility's commands name them.
-pub const EFFECT_KNOBS: [&str; 4] = ["Reverb", "Echo", "Pitch", "Gender"];
-
 pub const MUTED_TO_ALL: &str = "MutedToAll";
 pub const UNMUTED: &str = "Unmuted";
 /// The routing table's name for the Chat Mic: what Discord and other call apps hear.
@@ -160,11 +157,6 @@ impl Connection {
     /// the profile to start with, the same as the Utility's own sleep commands send.
     pub fn load_profile(&mut self, profile: &str) -> Result<(), UtilityError> {
         self.command(serde_json::json!({ "LoadProfile": [profile, false] }))
-    }
-
-    /// Turns one voice effect knob; 0 is the middle for Pitch and Gender, the default for the rest.
-    pub fn set_effect_amount(&mut self, knob: &str, amount: i64) -> Result<(), UtilityError> {
-        self.command(serde_json::json!({ format!("Set{knob}Amount"): amount }))
     }
 
     /// Puts the lighting back to what the saved profile says.
