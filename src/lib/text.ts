@@ -3,7 +3,8 @@ import type { DeviceState, SplitDevice, SuggestionReason } from './types'
 export const UNKNOWN_ERROR = 'Something went wrong. Try again.'
 export const RETRY = 'Try again'
 
-export const GOXLR_NOT_FOUND = 'GoXLR not found'
+export const GOXLR_NOT_FOUND = 'GoXLR not connected'
+export const GOXLR_UNPLUGGED_HINT = 'Plug it in and switch it on. Your apps go back to their faders by themselves.'
 export const goxlrConnected = (name: string) => `${name} connected`
 
 export const CREATE = 'Create devices'
