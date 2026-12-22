@@ -27,6 +27,7 @@ type DeviceStoreState = {
   installMicDriver: () => Promise<void>
   removeMicDriver: () => Promise<void>
   setShowIn: (place: Place) => Promise<void>
+  setAsleep: (asleep: boolean) => Promise<void>
 }
 
 export const useDeviceStore = create<DeviceStoreState>()((set, get) => {
@@ -71,6 +72,7 @@ export const useDeviceStore = create<DeviceStoreState>()((set, get) => {
     installMicDriver: () => run(api.installMicDriver),
     removeMicDriver: () => run(api.removeMicDriver),
     setShowIn: place => run(() => api.setShowIn(place)),
+    setAsleep: asleep => run(() => api.setAsleep(asleep)),
   }
 })
 

@@ -11,10 +11,11 @@ use crate::mic_driver;
 use crate::router::{self, AudioApp, Router, RuleState};
 use crate::settings::{Route, Settings, SettingsStore};
 use crate::show;
+use crate::sleep;
 use crate::split::{self, SplitError, Status, DEFAULT_OUTPUT_LABEL, SPECS};
 use crate::suggest;
 use crate::tray;
-use crate::utility::{self, MixerChannel};
+use crate::utility::{self, MixerChannel, UtilityError};
 
 pub const OVERVIEW_CHANGED: &str = "overview-changed";
 pub const LEVELS: &str = "levels";
@@ -75,6 +76,10 @@ pub struct Overview {
     /// What the Chat Mic carries besides the mic: what others on a call hear too.
     /// Empty when nothing is, or when the GoXLR Utility is not running to ask.
     pub chat_mic_extras: Vec<String>,
+    /// The desk is asleep: the Sleep profile is loaded.
+    pub asleep: bool,
+    /// The Utility runs and has a profile named Sleep to take the colours from.
+    pub can_sleep: bool,
     /// GoXLR Split's own Chat Mic driver, against the copy inside the app.
     pub mic_driver: mic_driver::DriverState,
     pub apps: Vec<AppRow>,
@@ -177,12 +182,16 @@ pub fn overview(app: &AppHandle, status: Status) -> Overview {
     // uses sound, and that is also when it may get a suggestion.
     let wanted = routed;
 
+    let desk = utility::desk().ok();
     let overview = Overview {
         status,
         mixer: mixer(),
-        chat_mic_extras: utility::desk()
+        chat_mic_extras: desk
+            .as_ref()
             .map(|desk| desk.chat_mic_extras())
             .unwrap_or_default(),
+        asleep: sleep::is_asleep(),
+        can_sleep: desk.as_ref().is_some_and(sleep::can_sleep),
         mic_driver: mic_driver::state(&bundled_driver(app), split::mic_driver_loaded()),
         apps: app_rows(
             &settings.routes,
@@ -383,6 +392,10 @@ pub async fn set_friends_hear(
     if !utility::FRIEND_SOURCES.contains(&source.as_str()) {
         return Err(AppError::NotAllowed(source));
     }
+    // The save below would write the sleeping desk's zeros into the user's profile.
+    if sleep::is_asleep() {
+        return Err(UtilityError::Asleep.into());
+    }
     let desk = utility::desk()?;
     let mut connection = utility::Connection::open(&desk.serial)?;
     connection.set_chat_mic_source(&source, on)?;
@@ -428,6 +441,22 @@ pub async fn run_show() -> Result<(), AppError> {
         .await
         .map_err(|e| AppError::Autostart(e.to_string()))??;
     Ok(())
+}
+
+/// Puts the desk to sleep, or wakes it.
+#[tauri::command]
+pub async fn set_asleep(app: AppHandle, asleep: bool) -> Result<Overview, AppError> {
+    tauri::async_runtime::spawn_blocking(move || {
+        if asleep {
+            sleep::sleep()
+        } else {
+            sleep::wake()
+        }
+    })
+    .await
+    .map_err(|e| UtilityError::Refused(e.to_string()))??;
+    tray::sync_sleep(&app);
+    Ok(overview(&app, split::status()))
 }
 
 /// "No thanks" to a suggestion. It is not offered again.

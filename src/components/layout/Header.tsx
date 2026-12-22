@@ -1,15 +1,22 @@
-import { Plus } from 'lucide-react'
-import { useCallback } from 'react'
+import { LoaderCircle, Moon, Plus, Sun } from 'lucide-react'
+import { useCallback, useState } from 'react'
 import { errorMessage } from '../../lib/api'
 import {
   ADD_APP,
   CREATE,
   GOXLR_NOT_FOUND,
   REPAIR,
+  SLEEP,
+  SLEEPING,
+  SLEEP_NO_PROFILE_TITLE,
+  SLEEP_TITLE,
   STATUS_CREATED,
   STATUS_REPAIRED,
   VIEW_MIXER,
   VIEW_SETUP,
+  WAKE,
+  WAKING,
+  WAKE_TITLE,
   goxlrConnected,
 } from '../../lib/text'
 import { btnPrimarySmall, btnSecondarySmall, pill } from '../../lib/ui'
@@ -28,6 +35,9 @@ export function Header() {
   const loaded = useDeviceStore(s => s.overview !== null)
   const busy = useDeviceStore(s => s.busy)
   const createDevices = useDeviceStore(s => s.createDevices)
+  const asleep = useDeviceStore(s => s.overview?.asleep ?? false)
+  const canSleep = useDeviceStore(s => s.overview?.canSleep ?? false)
+  const setAsleep = useDeviceStore(s => s.setAsleep)
   const view = useAppStore(s => s.view)
   const setView = useAppStore(s => s.setView)
   const setStatus = useAppStore(s => s.setStatus)
@@ -50,6 +60,21 @@ export function Header() {
     }
   }, [fixAction, createDevices, setStatus])
 
+  // Going to sleep takes a few seconds while the faders come down one by one. The button says
+  // so the whole time, instead of looking stuck.
+  const [switching, setSwitching] = useState<'sleep' | 'wake' | null>(null)
+  const switchSleep = useCallback(async () => {
+    if (switching) return
+    setSwitching(asleep ? 'wake' : 'sleep')
+    try {
+      await setAsleep(!asleep)
+    } catch (e) {
+      setStatus({ kind: 'error', text: errorMessage(e) })
+    } finally {
+      setSwitching(null)
+    }
+  }, [asleep, switching, setAsleep, setStatus])
+
   return (
     <header
       data-tauri-drag-region
@@ -69,6 +94,25 @@ export function Header() {
         {fixAction && (
           <button type="button" className={btnPrimarySmall} onClick={fix} disabled={busy}>
             {fixAction === 'repair' ? REPAIR : CREATE}
+          </button>
+        )}
+        {goxlr && (
+          <button
+            type="button"
+            className={btnSecondarySmall}
+            onClick={switchSleep}
+            disabled={!switching && (busy || (!canSleep && !asleep))}
+            aria-busy={switching !== null}
+            title={asleep ? WAKE_TITLE : canSleep ? SLEEP_TITLE : SLEEP_NO_PROFILE_TITLE}
+          >
+            {switching ? (
+              <LoaderCircle className="size-3.5 animate-spin" strokeWidth={2} />
+            ) : asleep ? (
+              <Sun className="size-3.5" strokeWidth={2} />
+            ) : (
+              <Moon className="size-3.5" strokeWidth={2} />
+            )}
+            {switching === 'sleep' ? SLEEPING : switching === 'wake' ? WAKING : asleep ? WAKE : SLEEP}
           </button>
         )}
         {goxlr && (

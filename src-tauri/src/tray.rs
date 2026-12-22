@@ -2,15 +2,15 @@ use std::process::Command;
 use std::sync::Mutex;
 
 use tauri::{
-    menu::{Menu, MenuItem, PredefinedMenuItem},
+    menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem},
     tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
-    AppHandle, Manager, WebviewWindowBuilder, Wry,
+    AppHandle, Emitter, Manager, WebviewWindowBuilder, Wry,
 };
 
-use crate::commands::devices::AppSettings;
+use crate::commands::devices::{self, AppSettings, OVERVIEW_CHANGED};
 use crate::router::Router;
-use crate::show;
 use crate::split::Status;
+use crate::{show, sleep, split};
 
 pub const MAIN_WINDOW: &str = "main";
 
@@ -18,12 +18,14 @@ const TRAY_ID: &str = "main";
 const OPEN_ID: &str = "open-window";
 const UTILITY_ID: &str = "open-utility";
 const SHOW_ID: &str = "run-show";
+const SLEEP_ID: &str = "sleep";
 const QUIT_ID: &str = "quit";
 const TOOLTIP: &str = "GoXLR Split";
 const TEXT_OPEN: &str = "Open GoXLR Split";
 const TEXT_CONNECTED: &str = "connected";
 const TEXT_UTILITY: &str = "Open GoXLR Utility";
 const TEXT_RUN_SHOW: &str = "Run the Fader Show";
+const TEXT_SLEEP: &str = "Sleep Mode";
 const TEXT_QUIT: &str = "Quit";
 const TEXT_NOT_FOUND: &str = "GoXLR not found";
 /// The mixer itself: faders, mutes and the routing table live there, not here.
@@ -37,11 +39,14 @@ const DARK_BACKGROUND: (u8, u8, u8) = (27, 27, 30);
 /// the pointer is on its way to it is what once made the icon feel laggy.
 struct TrayState {
     summary: Mutex<String>,
+    /// Kept so its tick can follow a switch made in the window.
+    sleep: Mutex<Option<CheckMenuItem<Wry>>>,
 }
 
 pub fn create(app: &AppHandle) -> tauri::Result<()> {
     app.manage(TrayState {
         summary: Mutex::new(String::new()),
+        sleep: Mutex::new(None),
     });
 
     TrayIconBuilder::with_id(TRAY_ID)
@@ -56,6 +61,7 @@ pub fn create(app: &AppHandle) -> tauri::Result<()> {
             OPEN_ID => show(app),
             UTILITY_ID => open_utility(),
             SHOW_ID => run_show(),
+            SLEEP_ID => switch_sleep(app.clone()),
             QUIT_ID => app.exit(0),
             _ => {}
         })
@@ -121,6 +127,19 @@ fn build_menu(app: &AppHandle, status_line: &str) -> tauri::Result<Menu<Wry>> {
     let open = MenuItem::with_id(app, OPEN_ID, TEXT_OPEN, true, None::<&str>)?;
     let utility = MenuItem::with_id(app, UTILITY_ID, TEXT_UTILITY, true, None::<&str>)?;
     let run_show = MenuItem::with_id(app, SHOW_ID, TEXT_RUN_SHOW, true, None::<&str>)?;
+    let sleep_mode = CheckMenuItem::with_id(
+        app,
+        SLEEP_ID,
+        TEXT_SLEEP,
+        true,
+        sleep::is_asleep(),
+        None::<&str>,
+    )?;
+    if let Some(state) = app.try_state::<TrayState>() {
+        if let Ok(mut kept) = state.sleep.lock() {
+            *kept = Some(sleep_mode.clone());
+        }
+    }
     let quit = MenuItem::with_id(app, QUIT_ID, TEXT_QUIT, true, None::<&str>)?;
     Menu::with_items(
         app,
@@ -131,6 +150,7 @@ fn build_menu(app: &AppHandle, status_line: &str) -> tauri::Result<Menu<Wry>> {
             &utility,
             &PredefinedMenuItem::separator(app)?,
             &run_show,
+            &sleep_mode,
             &PredefinedMenuItem::separator(app)?,
             &quit,
         ],
@@ -150,6 +170,34 @@ fn run_show() {
             eprintln!("{e}");
         }
     });
+}
+
+/// The talk with the Utility can take a moment, so not on the main thread.
+fn switch_sleep(app: AppHandle) {
+    std::thread::spawn(move || {
+        let result = if sleep::is_asleep() {
+            sleep::wake()
+        } else {
+            sleep::sleep()
+        };
+        if let Err(e) = result {
+            eprintln!("{e}");
+        }
+        sync_sleep(&app);
+        let _ = app.emit(OVERVIEW_CHANGED, devices::overview(&app, split::status()));
+    });
+}
+
+/// The menu ticks itself when clicked, also when the switch then fails. This sets the tick
+/// to what the desk really is.
+pub fn sync_sleep(app: &AppHandle) {
+    let Some(state) = app.try_state::<TrayState>() else {
+        return;
+    };
+    let item = state.sleep.lock().ok().and_then(|kept| kept.clone());
+    if let Some(item) = item {
+        report(item.set_checked(sleep::is_asleep()));
+    }
 }
 
 pub fn show(app: &AppHandle) {

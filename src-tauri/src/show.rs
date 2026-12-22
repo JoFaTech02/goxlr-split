@@ -89,6 +89,10 @@ pub fn is_running() -> bool {
 
 /// Blocks for the length of the show. Returns straight away if one is already running.
 pub fn run() -> Result<(), UtilityError> {
+    // Its end puts the colours and faders back, which would wake a sleeping desk.
+    if crate::sleep::is_asleep() {
+        return Err(UtilityError::Asleep);
+    }
     if RUNNING.swap(true, Ordering::SeqCst) {
         return Ok(());
     }

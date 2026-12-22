@@ -5,6 +5,7 @@ pub mod mic_driver;
 pub mod router;
 pub mod settings;
 pub mod show;
+pub mod sleep;
 pub mod split;
 pub mod suggest;
 mod tray;
@@ -49,6 +50,7 @@ pub fn run() {
             devices::set_suggestions,
             devices::set_show_quiet_apps,
             devices::run_show,
+            devices::set_asleep,
             devices::set_design,
             devices::set_friends_hear,
             devices::set_show_in,
@@ -96,8 +98,14 @@ pub fn run() {
         // Closing the last window is not quitting: the menu bar icon stays.
         // Quit from the menu passes an exit code, and that one goes through.
         RunEvent::ExitRequested { api, code, .. } if code.is_none() => api.prevent_exit(),
-        // Un-mutes every routed app on the way out.
-        RunEvent::Exit => app.state::<Router>().stop(),
+        // Un-mutes every routed app on the way out, and wakes the desk: nothing would remember
+        // to wake it otherwise.
+        RunEvent::Exit => {
+            app.state::<Router>().stop();
+            if let Err(e) = sleep::wake() {
+                eprintln!("{e}");
+            }
+        }
         #[cfg(target_os = "macos")]
         RunEvent::Reopen { .. } if screenshot => tray::show_for_screenshot(app),
         #[cfg(target_os = "macos")]

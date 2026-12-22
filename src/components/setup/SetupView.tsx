@@ -355,6 +355,8 @@ function DesignGroup() {
 
 function ShowGroup() {
   const utilityOn = useDeviceStore(s => s.overview?.mixer.some(c => c.fader !== null) ?? false)
+  // Its end would wake the desk.
+  const asleep = useDeviceStore(s => s.overview?.asleep ?? false)
   const setStatus = useAppStore(s => s.setStatus)
   const setView = useAppStore(s => s.setView)
   const [running, setRunning] = useState(false)
@@ -376,7 +378,7 @@ function ShowGroup() {
   return (
     <Group title={SHOW}>
       <Row id="show" title={SHOW_HINT}>
-        <button type="button" className={`${btnSecondarySmall} shrink-0`} onClick={run} disabled={running || !utilityOn}>
+        <button type="button" className={`${btnSecondarySmall} shrink-0`} onClick={run} disabled={running || !utilityOn || asleep}>
           <Play className="size-3.5" strokeWidth={2} />
           {running ? SHOW_RUNNING : RUN_SHOW}
         </button>
