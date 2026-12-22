@@ -76,7 +76,7 @@ pub struct Overview {
     /// What the Chat Mic carries besides the mic: what others on a call hear too.
     /// Empty when nothing is, or when the GoXLR Utility is not running to ask.
     pub chat_mic_extras: Vec<String>,
-    /// The desk is asleep: Sleep profile colours, faders down, effect knobs at 0.
+    /// The desk is asleep: the Sleep profile is loaded.
     pub asleep: bool,
     /// The Utility runs and has a profile named Sleep to take the colours from.
     pub can_sleep: bool,

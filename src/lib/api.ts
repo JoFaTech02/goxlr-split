@@ -23,7 +23,7 @@ export type Api = {
   removeMicDriver: () => Promise<Overview>
   /** Resolves when the show is over and everything is back where it was. */
   runShow: () => Promise<void>
-  /** Asleep: Sleep profile colours, faders down, effect knobs at 0. Awake: the profile as saved. */
+  /** Asleep: the Sleep profile loaded. Awake: the profile that was active, as saved. */
   setAsleep: (asleep: boolean) => Promise<Overview>
   /** "No thanks" to a routing suggestion. It is not offered again. */
   dismissSuggestion: (bundleId: string) => Promise<Overview>
