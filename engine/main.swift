@@ -796,7 +796,7 @@ final class Engine {
                 routes[rule.bundleId] = nil
             }
             if wanted.isEmpty { continue }
-            // An app sent elsewhere, such as AirPods, is left alone and plays there. It goes back
+            // An app sent to another device is left alone and plays there. It goes back
             // to its fader when it is sent to the GoXLR again. An app with no output yet follows
             // the Mac's.
             guard let heading = target ?? defaultOutputUID(), reachesGoXLR(heading, goxlrUID: goxlr) else { continue }
