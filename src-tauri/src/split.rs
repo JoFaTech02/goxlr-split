@@ -128,6 +128,22 @@ fn is_ours(snapshot: &Snapshot) -> bool {
     snapshot.uid.starts_with(UID_PREFIX)
 }
 
+/// Worthless without the GoXLR: the GoXLR itself, a split device or the driver's mic.
+pub fn needs_goxlr(snapshot: &Snapshot) -> bool {
+    is_ours(snapshot)
+        || snapshot.uid == CHAT_MIC_DRIVER_UID
+        || snapshot.uid.contains(GOXLR_UID_MARKER)
+}
+
+/// The device that should be the Mac's default this way: System or Chat Mic.
+pub fn default_for(direction: Direction, snapshots: &[Snapshot]) -> Option<&Snapshot> {
+    let label = match direction {
+        Direction::Output => DEFAULT_OUTPUT_LABEL,
+        Direction::Input => DEFAULT_INPUT_LABEL,
+    };
+    device_for(label, snapshots)
+}
+
 pub fn find_goxlr(snapshots: &[Snapshot]) -> Option<&Snapshot> {
     snapshots
         .iter()
@@ -299,8 +315,8 @@ pub fn retire_replaced(restore_defaults: bool) -> Result<Status, SplitError> {
             removed = true;
         }
     }
-    // macOS moved the default input when its device went away.
-    if removed && restore_defaults {
+    // macOS moved the default input when its device went away. Without the GoXLR it stays moved.
+    if removed && restore_defaults && find_goxlr(&snapshots).is_some() {
         return apply_defaults();
     }
     Ok(status())
@@ -352,6 +368,7 @@ mod tests {
             sub_devices: vec![],
             output_pair: Some((1, 2)),
             input_pair: Some((1, 2)),
+            ..Snapshot::default()
         }
     }
 
@@ -363,6 +380,7 @@ mod tests {
             sub_devices: vec![wraps.into()],
             output_pair: Some(output),
             input_pair: Some(input),
+            ..Snapshot::default()
         }
     }
 
@@ -478,6 +496,7 @@ mod tests {
             sub_devices: vec![],
             output_pair: None,
             input_pair: Some((1, 2)),
+            ..Snapshot::default()
         }
     }
 

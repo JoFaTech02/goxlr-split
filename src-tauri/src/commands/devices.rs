@@ -13,6 +13,7 @@ use crate::settings::{Route, Settings, SettingsStore};
 use crate::show;
 use crate::sleep;
 use crate::split::{self, SplitError, Status, DEFAULT_OUTPUT_LABEL, SPECS};
+use crate::stand_in::{self, Memory};
 use crate::suggest;
 use crate::tray;
 use crate::utility::{self, MixerChannel, UtilityError};
@@ -299,7 +300,21 @@ pub async fn set_keep_devices(
     Ok(overview(&app, status))
 }
 
-/// Turning it on applies it now. Turning it off leaves the Mac's defaults as
+/// Lets `change` work on what is remembered about the Mac's own devices, and saves the result.
+pub fn update_mac_devices(app: &AppHandle, change: fn(&mut Memory)) {
+    let settings = app.state::<AppSettings>();
+    let before = settings.get().mac_devices;
+    let mut memory = before.clone();
+    change(&mut memory);
+    if memory != before {
+        if let Err(e) = settings.update(|s| s.mac_devices = memory) {
+            eprintln!("{e}");
+        }
+    }
+}
+
+/// Turning it on applies it now, or at the next plug-in when the GoXLR is not there: its
+/// devices carry nothing without it. Turning it off leaves the Mac's defaults as
 /// they are: there is no "before" worth guessing at.
 #[tauri::command]
 pub async fn set_use_defaults(
@@ -307,11 +322,13 @@ pub async fn set_use_defaults(
     settings: State<'_, AppSettings>,
     enabled: bool,
 ) -> Result<Overview, AppError> {
-    let status = if enabled {
-        split::apply_defaults()?
-    } else {
-        split::status()
-    };
+    let mut status = split::status();
+    if enabled {
+        update_mac_devices(&app, stand_in::remember);
+        if status.goxlr.is_some() {
+            status = split::apply_defaults()?;
+        }
+    }
     settings.update(|s| s.use_defaults = enabled)?;
     Ok(overview(&app, status))
 }

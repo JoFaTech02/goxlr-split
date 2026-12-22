@@ -7,6 +7,7 @@ pub mod settings;
 pub mod show;
 pub mod sleep;
 pub mod split;
+pub mod stand_in;
 pub mod suggest;
 mod tray;
 pub mod utility;
@@ -145,15 +146,24 @@ fn watch(app: AppHandle) {
                 split::status()
             });
             // The driver's mic just appeared, after an install or an update: with the
-            // defaults on it becomes the Mac's input, as the old Chat Mic was.
+            // defaults on it becomes the Mac's input, as the old Chat Mic was. Without the
+            // GoXLR it carries nothing, so it waits for the next plug-in.
             let has_mic = split::mic_driver_loaded();
             if has_mic && !had_mic && settings.use_defaults {
-                status = split::apply_defaults().unwrap_or_else(|e| {
-                    eprintln!("{e}");
-                    status
-                });
+                if status.goxlr.is_some() {
+                    status = split::apply_defaults().unwrap_or_else(|e| {
+                        eprintln!("{e}");
+                        status
+                    });
+                } else {
+                    devices::update_mac_devices(&app, stand_in::remember);
+                }
             }
             had_mic = has_mic;
+            if settings.use_defaults {
+                devices::update_mac_devices(&app, stand_in::follow_goxlr);
+                status = split::status();
+            }
             // The engine follows device changes itself; this only makes sure it is
             // running when there are routes, and restarts it if it ever died.
             if let Err(e) = devices::sync_routes(&app) {

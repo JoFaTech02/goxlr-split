@@ -6,6 +6,8 @@ use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
 
+use crate::stand_in::Memory;
+
 const FILE_NAME: &str = "settings.json";
 
 /// One app sent somewhere other than System.
@@ -40,6 +42,8 @@ pub struct Settings {
     pub live_levels: bool,
     /// Where the app lives: "menu-bar", "dock" or "both".
     pub show_in: String,
+    /// What the Mac's defaults go back to while the GoXLR is unplugged.
+    pub mac_devices: Memory,
 }
 
 pub const PLACES: [&str; 3] = ["menu-bar", "dock", "both"];
@@ -58,6 +62,7 @@ impl Default for Settings {
             theme: "light".to_string(),
             live_levels: true,
             show_in: "menu-bar".to_string(),
+            mac_devices: Memory::default(),
         }
     }
 }
@@ -113,6 +118,7 @@ impl SettingsStore {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::stand_in::Side;
 
     #[test]
     fn defaults_to_keeping_devices_when_there_is_no_file() {
@@ -141,6 +147,13 @@ mod tests {
             theme: "dark".to_string(),
             live_levels: false,
             show_in: "both".to_string(),
+            mac_devices: Memory {
+                output: Side::default(),
+                input: Side {
+                    before: Some("usb-mic".into()),
+                    standing_in: Some("usb-mic".into()),
+                },
+            },
         };
         store.save(&changed).unwrap();
         assert_eq!(store.load(), changed);

@@ -220,28 +220,40 @@ func appsUsingSound(alsoWanted: [String]) -> [AppInfo] {
     return result.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
 }
 
+struct PlaybackTarget: Equatable {
+    let uid: String
+    let left: Int
+    let right: Int
+}
+
+/// The stereo pair an app playing "stereo" into this device lands on.
+func playbackTarget(on device: AudioObjectID) -> PlaybackTarget? {
+    guard let uid = stringProperty(device, kAudioDevicePropertyDeviceUID) else { return nil }
+    var pair: [UInt32] = [1, 2]
+    var size = UInt32(MemoryLayout<UInt32>.size * 2)
+    var addr = address(kAudioDevicePropertyPreferredChannelsForStereo, kAudioObjectPropertyScopeOutput)
+    AudioObjectGetPropertyData(device, &addr, 0, nil, &size, &pair)
+    return PlaybackTarget(uid: uid, left: Int(pair[0]), right: Int(pair[1]))
+}
+
 /// The device an app is playing to, and the stereo pair it lands on there (1-based).
 /// An app playing "stereo" into System (GoXLR) is really writing channels 1-2 of ten.
-func playbackTarget(of processes: [AudioObjectID]) -> (uid: String, left: Int, right: Int)? {
+func playbackTarget(of processes: [AudioObjectID]) -> PlaybackTarget? {
     for process in processes {
-        guard let device = objectList(process, kAudioProcessPropertyDevices, kAudioObjectPropertyScopeOutput).first,
-              let uid = stringProperty(device, kAudioDevicePropertyDeviceUID) else { continue }
-        var pair: [UInt32] = [1, 2]
-        var size = UInt32(MemoryLayout<UInt32>.size * 2)
-        var addr = address(kAudioDevicePropertyPreferredChannelsForStereo, kAudioObjectPropertyScopeOutput)
-        AudioObjectGetPropertyData(device, &addr, 0, nil, &size, &pair)
-        return (uid, Int(pair[0]), Int(pair[1]))
+        if let device = objectList(process, kAudioProcessPropertyDevices, kAudioObjectPropertyScopeOutput).first,
+           let target = playbackTarget(on: device) { return target }
     }
     return nil
 }
 
-func defaultOutputUID() -> String? {
+/// Where an app with no output yet will play: the Mac's default output.
+func defaultPlaybackTarget() -> PlaybackTarget? {
     var addr = address(kAudioHardwarePropertyDefaultOutputDevice)
     var device = AudioObjectID(kAudioObjectUnknown)
     var size = UInt32(MemoryLayout<AudioObjectID>.size)
     guard AudioObjectGetPropertyData(systemObject, &addr, 0, nil, &size, &device) == 0,
           device != kAudioObjectUnknown else { return nil }
-    return stringProperty(device, kAudioDevicePropertyDeviceUID)
+    return playbackTarget(on: device)
 }
 
 /// Sound sent here ends up on the GoXLR: the GoXLR itself or one of the split devices that wrap it.
@@ -334,26 +346,25 @@ final class Route {
     private var aggregate = AudioObjectID(kAudioObjectUnknown)
     private var ioProc: AudioDeviceIOProcID?
     /// The device the app was playing to when the tap was made. If it moves, the route is rebuilt.
-    let sourceUID: String?
+    let source: PlaybackTarget
     /// Loudest sample since the meter last looked. Written by the audio thread, read and
     /// cleared by the main thread; a torn read only costs one wrong frame of a level bar.
     private let peak = UnsafeMutablePointer<Float>.allocate(capacity: 1)
     private var deviceListeners: [(AudioObjectID, AudioObjectPropertyListenerBlock)] = []
     private let probe: Probe? = FileManager.default.fileExists(atPath: debugFlag) ? Probe() : nil
 
-    init(rule: Rule, processes: [AudioObjectID], goxlrUID: String, onSourceMoved: @escaping () -> Void) throws {
+    init(rule: Rule, processes: [AudioObjectID], source: PlaybackTarget, goxlrUID: String,
+         onSourceMoved: @escaping () -> Void) throws {
         self.rule = rule
         self.processes = processes
+        self.source = source
         peak.initialize(to: 0)
 
         // Not a stereo mixdown: macOS scales that by the device's channel count, and
         // into a ten-channel device that measured 20 dB too quiet. Tapping the device
         // stream gives the samples untouched, and we pick the app's two channels out.
-        let target = playbackTarget(of: processes)
-        sourceUID = target?.uid
-        let description = target.map { CATapDescription(processes: processes, deviceUID: $0.uid, stream: 0) }
-            ?? CATapDescription(stereoMixdownOfProcesses: processes)
-        let sourceLeft = (target?.left ?? 1) - 1, sourceRight = (target?.right ?? 2) - 1
+        let description = CATapDescription(processes: processes, deviceUID: source.uid, stream: 0)
+        let sourceLeft = source.left - 1, sourceRight = source.right - 1
         description.name = "GoXLR Split: \(rule.bundleId)"
         description.uuid = UUID()
         description.isPrivate = true
@@ -504,6 +515,8 @@ final class Route {
                 deviceListeners.append((process, block))
             }
         }
+        // It may have moved before the listeners were in place.
+        if let now = playbackTarget(of: processes), now != source { onSourceMoved() }
 
         if let probe {
             var format = AudioStreamBasicDescription()
@@ -512,8 +525,8 @@ final class Route {
             AudioObjectGetPropertyData(tap, &addr, 0, nil, &size, &format)
             let text = "\(format.mSampleRate) Hz, \(format.mChannelsPerFrame) ch, \(format.mBitsPerChannel) bit, flags \(format.mFormatFlags), bytes/frame \(format.mBytesPerFrame)"
             DispatchQueue.main.asyncAfter(deadline: .now() + .seconds(debugSeconds + 1)) {
-                let source = target.map { "\($0.uid) channels \($0.left)-\($0.right)" } ?? "stereo mixdown (no device found)"
-                probe.report(rule, tapFormat: text, streams: goxlrInputStreams, source: source)
+                probe.report(rule, tapFormat: text, streams: goxlrInputStreams,
+                             source: "\(source.uid) channels \(source.left)-\(source.right)")
             }
         }
     }
@@ -841,9 +854,10 @@ final class Engine {
         for rule in rules {
             let appPIDs = pids(ofApp: rule.bundleId)
             let wanted = processes.filter { belongs($0, to: rule.bundleId, appPIDs: appPIDs) }.map(\.object).sorted()
-            let target = playbackTarget(of: wanted)?.uid
+            // An app with no output yet follows the Mac's.
+            let source = playbackTarget(of: wanted) ?? defaultPlaybackTarget()
             if let route = routes[rule.bundleId] {
-                if route.processes == wanted, route.sourceUID == target { continue }
+                if route.processes == wanted, route.source == source { continue }
                 // A helper process came or went, or the app moved to another output.
                 // The tap names its processes and its device, so it is rebuilt.
                 route.stop()
@@ -851,11 +865,10 @@ final class Engine {
             }
             if wanted.isEmpty { continue }
             // An app sent to another device is left alone and plays there. It goes back
-            // to its fader when it is sent to the GoXLR again. An app with no output yet follows
-            // the Mac's.
-            guard let heading = target ?? defaultOutputUID(), reachesGoXLR(heading, goxlrUID: goxlr) else { continue }
+            // to its fader when it is sent to the GoXLR again.
+            guard let source, reachesGoXLR(source.uid, goxlrUID: goxlr) else { continue }
             do {
-                routes[rule.bundleId] = try Route(rule: rule, processes: wanted, goxlrUID: goxlr) { [weak self] in
+                routes[rule.bundleId] = try Route(rule: rule, processes: wanted, source: source, goxlrUID: goxlr) { [weak self] in
                     self?.reconcileSoon()
                 }
             } catch let error as RouteError {
