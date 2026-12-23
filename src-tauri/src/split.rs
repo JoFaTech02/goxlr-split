@@ -147,6 +147,7 @@ pub fn default_for(direction: Direction, snapshots: &[Snapshot]) -> Option<&Snap
 pub fn find_goxlr(snapshots: &[Snapshot]) -> Option<&Snapshot> {
     snapshots
         .iter()
+        .filter(|s| !s.dead)
         .find(|s| s.uid.contains(GOXLR_UID_MARKER) && s.sub_devices.is_empty() && !is_ours(s))
 }
 
@@ -411,6 +412,13 @@ mod tests {
         foreign.uid = "GoXLR-Utility::Aggregate::TC-Helicon:GoXLR::Chat".into();
         foreign.sub_devices = vec![GOXLR_UID.into()];
         assert!(find_goxlr(&[foreign]).is_none());
+    }
+
+    #[test]
+    fn an_unplugged_goxlr_still_on_the_list_is_gone() {
+        let mut dead = goxlr();
+        dead.dead = true;
+        assert!(find_goxlr(&[dead]).is_none());
     }
 
     #[test]
