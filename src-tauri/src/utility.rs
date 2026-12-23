@@ -6,7 +6,8 @@
 
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpStream, ToSocketAddrs};
-use std::path::Path;
+use std::os::unix::process::CommandExt;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
@@ -196,7 +197,7 @@ pub fn look(channels: &[&str], goxlr: bool) -> (Option<Vec<MixerChannel>>, Utili
         Seen::NoMixer
     } else if is_running() {
         Seen::Silent
-    } else if is_installed() {
+    } else if installed_app().is_some() {
         Seen::NotRunning
     } else {
         Seen::NotInstalled
@@ -212,15 +213,18 @@ fn is_running() -> bool {
         .is_ok_and(|status| status.success())
 }
 
-fn is_installed() -> bool {
-    // Where its installer puts it. Spotlight is only asked about a copy somebody moved.
-    Path::new("/Applications")
-        .join(format!("{APP_NAME}.app"))
-        .exists()
-        || Command::new("mdfind")
-            .arg(format!("kMDItemCFBundleIdentifier == '{BUNDLE_ID}'"))
-            .output()
-            .is_ok_and(|found| !found.stdout.is_empty())
+/// The Utility's app: where its installer puts it, or the copy Spotlight knows when somebody moved it.
+fn installed_app() -> Option<PathBuf> {
+    let usual = Path::new("/Applications").join(format!("{APP_NAME}.app"));
+    if usual.exists() {
+        return Some(usual);
+    }
+    let found = Command::new("mdfind")
+        .arg(format!("kMDItemCFBundleIdentifier == '{BUNDLE_ID}'"))
+        .output()
+        .ok()?;
+    let paths = String::from_utf8(found.stdout).ok()?;
+    paths.lines().next().map(PathBuf::from)
 }
 
 /// From here on it counts as starting, also in the moment before there is a process to see.
@@ -228,19 +232,32 @@ pub fn expect_start() {
     watch().ask(Instant::now());
 }
 
-/// Starts the Utility behind whatever the user is doing. A running one is left alone: asking
-/// it to open again can bring its window up.
+/// Starts the Utility without its window, the way its own login item does: the daemon alone, which
+/// brings its menu bar icon. Opening the app would always bring the window up too.
 pub fn start_in_background() -> Result<(), UtilityError> {
     expect_start();
     if is_running() {
         return Ok(());
     }
-    let opened = Command::new("open").args(["-g", "-a", APP_NAME]).status();
-    if opened.is_ok_and(|status| status.success()) {
-        return Ok(());
-    }
-    *watch() = Watch::new();
-    Err(UtilityError::WouldNotStart)
+    let started = installed_app().and_then(|app| {
+        Command::new(app.join("Contents/MacOS").join(DAEMON))
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            // A group of its own, so it stays when this app quits.
+            .process_group(0)
+            .spawn()
+            .ok()
+    });
+    let Some(mut daemon) = started else {
+        *watch() = Watch::new();
+        return Err(UtilityError::WouldNotStart);
+    };
+    // Collected when it quits. Left alone it would go on looking like it runs.
+    std::thread::spawn(move || {
+        let _ = daemon.wait();
+    });
+    Ok(())
 }
 
 /// Its download page, in the browser.
