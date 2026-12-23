@@ -67,16 +67,18 @@ const SHOWCASE_MIC = 0.3
 /** `?state=closed` and so on show the mixer as it is when the GoXLR Utility is not there. */
 const UTILITY_STATES: UtilityState[] = [
   'starting',
+  'restarting',
   'reconnecting',
   'noMixer',
   'notResponding',
+  'stillNotResponding',
   'startFailed',
   'closed',
   'notInstalled',
 ]
 
-const openUtility = () => {
-  overview = { ...overview, utility: 'starting' }
+const openUtility = (utility: UtilityState) => {
+  overview = { ...overview, utility }
   window.setTimeout(() => {
     overview = { ...overview, utility: 'ready', canSleep: true }
   }, 2000)
@@ -208,8 +210,8 @@ export const mockApi: Api = {
     overview = { ...overview, asleep }
     return result()
   },
-  startUtility: openUtility,
-  restartUtility: openUtility,
+  startUtility: () => openUtility('starting'),
+  restartUtility: () => openUtility('restarting'),
   downloadUtility: async () => {},
   restartEngine: () => {
     overview = { ...overview, engineStopped: false }

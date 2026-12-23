@@ -107,12 +107,16 @@ pub enum UtilityState {
     /// It answers and sees the mixer.
     Ready,
     Starting,
+    /// The same, after this app closed it.
+    Restarting,
     /// It had the mixer and is about to have it again, as after a plug-in. Nothing to tell.
     Reconnecting,
     /// It answers, but has not found the mixer in good time.
     NoMixer,
-    /// It runs, but has stopped answering.
+    /// It runs, but has stopped answering. This app is about to restart it.
     NotResponding,
+    /// The same after a restart. The next one is up to the user.
+    StillNotResponding,
     /// This app started it, and it is not there.
     StartFailed,
     Closed,
@@ -148,6 +152,8 @@ struct Watch {
     asked: bool,
     was_ready: bool,
     silence: Option<Silence>,
+    /// The start asked for is the second half of a restart.
+    restarting: bool,
     /// Restarted since it last had the mixer. Only the user does it a second time.
     restarted: bool,
 }
@@ -161,6 +167,7 @@ impl Watch {
             asked: false,
             was_ready: false,
             silence: None,
+            restarting: false,
             restarted: false,
         }
     }
@@ -179,15 +186,26 @@ impl Watch {
         self.asked = true;
     }
 
+    fn ask_again(&mut self, now: Instant) {
+        self.ask(now);
+        self.restarting = true;
+        self.restarted = true;
+    }
+
     fn judge(&mut self, seen: Seen, now: Instant) -> UtilityState {
         let within = |since: Option<Instant>, limit: Duration| {
             since.is_some_and(|since| now.duration_since(since) < limit)
         };
         let asked = self.asked && within(self.coming_up_since, START_TIMEOUT);
+        let coming_up = if self.restarting {
+            UtilityState::Restarting
+        } else {
+            UtilityState::Starting
+        };
         let waiting = if self.was_ready {
             UtilityState::Reconnecting
         } else {
-            UtilityState::Starting
+            coming_up
         };
         match seen {
             Seen::Mixer => {
@@ -210,11 +228,13 @@ impl Watch {
                 let silent_for = self.silent_for(now);
                 if asked || age < START_TIMEOUT || silent_for < SILENT_TIMEOUT {
                     waiting
+                } else if self.restarted {
+                    UtilityState::StillNotResponding
                 } else {
                     UtilityState::NotResponding
                 }
             }
-            Seen::NotRunning if asked => UtilityState::Starting,
+            Seen::NotRunning if asked => coming_up,
             // Until it is tried again: falling back to closed would hide that it failed.
             Seen::NotRunning if self.asked => UtilityState::StartFailed,
             Seen::NotRunning => {
@@ -297,7 +317,7 @@ pub fn look(channels: &[&str], goxlr: bool) -> (Option<Vec<MixerChannel>>, Utili
     };
     if frozen {
         restart_in_background();
-        return (mixer, UtilityState::Starting);
+        return (mixer, UtilityState::Restarting);
     }
     (mixer, state)
 }
@@ -355,13 +375,18 @@ pub fn expect_start() {
 /// Starts the Utility without its window, the way its own login item does: the daemon alone, which
 /// brings its menu bar icon. Opening the app would always bring the window up too.
 pub fn start_in_background() {
+    start(Watch::ask);
+}
+
+/// `ask` is what the start counts as: a first one or a restart.
+fn start(ask: fn(&mut Watch, Instant)) {
     if running_for().is_some() {
         // Nothing is coming up, so a silent one must not get the time of a fresh start.
         watch().reset();
         return;
     }
     let asked = Instant::now();
-    watch().ask(asked);
+    ask(&mut watch(), asked);
     let started = installed_app().and_then(|app| {
         Command::new(app.join("Contents/MacOS").join(DAEMON))
             .stdin(Stdio::null())
@@ -389,14 +414,10 @@ pub fn restart_in_background() {
     if RESTARTING.swap(true, Ordering::SeqCst) {
         return;
     }
-    {
-        let mut watch = watch();
-        watch.ask(Instant::now());
-        watch.restarted = true;
-    }
+    watch().ask_again(Instant::now());
     std::thread::spawn(|| {
         stop();
-        start_in_background();
+        start(Watch::ask_again);
         RESTARTING.store(false, Ordering::SeqCst);
     });
 }
@@ -863,12 +884,15 @@ mod tests {
         stay_silent(&mut watch, start + SILENT_TIMEOUT, FROZEN_TIMEOUT);
         assert!(watch.wants_restart(frozen));
 
-        watch.ask(frozen);
-        watch.restarted = true;
+        watch.ask_again(frozen);
+        assert_eq!(
+            watch.judge(Seen::NotRunning, frozen),
+            UtilityState::Restarting
+        );
         let again = frozen + START_TIMEOUT;
         assert_eq!(
             stay_silent(&mut watch, again, FROZEN_TIMEOUT),
-            UtilityState::NotResponding
+            UtilityState::StillNotResponding
         );
         assert!(!watch.wants_restart(again + FROZEN_TIMEOUT));
 
@@ -876,6 +900,15 @@ mod tests {
         watch.judge(Seen::Mixer, again);
         stay_silent(&mut watch, again, FROZEN_TIMEOUT);
         assert!(watch.wants_restart(again + FROZEN_TIMEOUT));
+    }
+
+    #[test]
+    fn a_first_start_after_a_restart_is_not_called_a_restart() {
+        let now = Instant::now();
+        let mut watch = Watch::new();
+        watch.ask_again(now);
+        watch.ask(now);
+        assert_eq!(watch.judge(Seen::NotRunning, now), UtilityState::Starting);
     }
 
     #[test]

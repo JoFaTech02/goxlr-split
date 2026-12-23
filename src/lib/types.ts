@@ -98,13 +98,16 @@ export type Overview = {
   openUtility: boolean
 }
 
-/** reconnecting: it had the mixer and is about to have it again, as after a plug-in. */
+/** reconnecting: it had the mixer and is about to have it again, as after a plug-in.
+ *  notResponding: about to be restarted. stillNotResponding: has been, and it did not help. */
 export type UtilityState =
   | 'ready'
   | 'starting'
+  | 'restarting'
   | 'reconnecting'
   | 'noMixer'
   | 'notResponding'
+  | 'stillNotResponding'
   | 'startFailed'
   | 'closed'
   | 'notInstalled'

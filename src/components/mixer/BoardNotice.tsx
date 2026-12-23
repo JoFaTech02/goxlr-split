@@ -22,10 +22,13 @@ import {
   UTILITY_NOT_RESPONDING_HINT,
   UTILITY_OPENED,
   UTILITY_OPENED_HINT,
+  UTILITY_RESTARTING,
+  UTILITY_RESTARTING_HINT,
   UTILITY_STARTING,
   UTILITY_STARTING_HINT,
   UTILITY_START_FAILED,
   UTILITY_START_FAILED_HINT,
+  UTILITY_STILL_NOT_RESPONDING_HINT,
 } from '../../lib/text'
 import { btnPrimary } from '../../lib/ui'
 import { useAppStore } from '../../stores/appStore'
@@ -56,6 +59,12 @@ const NOTICES: Record<NoticeKind, Notice> = {
     title: UTILITY_STARTING,
     text: UTILITY_STARTING_HINT,
   },
+  restarting: {
+    icon: LoaderCircle,
+    iconLook: 'animate-spin text-ink-muted',
+    title: UTILITY_RESTARTING,
+    text: UTILITY_RESTARTING_HINT,
+  },
   opened: { icon: CircleCheck, iconLook: 'text-success', title: UTILITY_OPENED, text: UTILITY_OPENED_HINT },
   startFailed: {
     icon: CircleAlert,
@@ -76,6 +85,13 @@ const NOTICES: Record<NoticeKind, Notice> = {
     iconLook: 'text-danger',
     title: UTILITY_NOT_RESPONDING,
     text: UTILITY_NOT_RESPONDING_HINT,
+    action: { label: RESTART_UTILITY, run: restartUtility },
+  },
+  stillNotResponding: {
+    icon: CircleAlert,
+    iconLook: 'text-danger',
+    title: UTILITY_NOT_RESPONDING,
+    text: UTILITY_STILL_NOT_RESPONDING_HINT,
     action: { label: RESTART_UTILITY, run: restartUtility },
   },
   closed: {
