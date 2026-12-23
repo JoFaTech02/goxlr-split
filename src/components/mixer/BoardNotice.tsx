@@ -1,0 +1,107 @@
+import { CircleAlert, Download, LoaderCircle, SlidersVertical, TriangleAlert, Unplug } from 'lucide-react'
+import type { LucideIcon } from 'lucide-react'
+import { useCallback, useState } from 'react'
+import { api, errorMessage } from '../../lib/api'
+import {
+  DOWNLOAD_UTILITY,
+  ENGINE_STOPPED,
+  ENGINE_STOPPED_HINT,
+  GOXLR_NOT_FOUND,
+  GOXLR_UNPLUGGED_HINT,
+  OPEN_UTILITY_NOW,
+  RESTART_ENGINE,
+  RETRY,
+  UTILITY_CLOSED,
+  UTILITY_CLOSED_HINT,
+  UTILITY_NOT_INSTALLED,
+  UTILITY_NOT_INSTALLED_HINT,
+  UTILITY_NO_MIXER,
+  UTILITY_NO_MIXER_HINT,
+  UTILITY_STARTING,
+  UTILITY_STARTING_HINT,
+} from '../../lib/text'
+import { btnPrimary } from '../../lib/ui'
+import { useAppStore } from '../../stores/appStore'
+import { useDeviceStore } from '../../stores/deviceStore'
+import type { BoardProblem } from '../../stores/deviceStore'
+import { NoticeCard } from '../ui/NoticeCard'
+
+type Action = { label: string; run: () => Promise<void> }
+type Notice = { icon: LucideIcon; iconLook: string; title: string; text: string; action?: Action }
+
+const startUtility = () => useDeviceStore.getState().startUtility()
+
+const NOTICES: Record<BoardProblem, Notice> = {
+  unplugged: { icon: Unplug, iconLook: 'text-warning', title: GOXLR_NOT_FOUND, text: GOXLR_UNPLUGGED_HINT },
+  engineStopped: {
+    icon: CircleAlert,
+    iconLook: 'text-danger',
+    title: ENGINE_STOPPED,
+    text: ENGINE_STOPPED_HINT,
+    action: { label: RESTART_ENGINE, run: () => useDeviceStore.getState().restartEngine() },
+  },
+  starting: {
+    icon: LoaderCircle,
+    iconLook: 'animate-spin text-ink-muted',
+    title: UTILITY_STARTING,
+    text: UTILITY_STARTING_HINT,
+  },
+  noMixer: {
+    icon: TriangleAlert,
+    iconLook: 'text-warning',
+    title: UTILITY_NO_MIXER,
+    text: UTILITY_NO_MIXER_HINT,
+    action: { label: RETRY, run: startUtility },
+  },
+  closed: {
+    icon: SlidersVertical,
+    iconLook: 'text-warning',
+    title: UTILITY_CLOSED,
+    text: UTILITY_CLOSED_HINT,
+    action: { label: OPEN_UTILITY_NOW, run: startUtility },
+  },
+  notInstalled: {
+    icon: Download,
+    iconLook: 'text-warning',
+    title: UTILITY_NOT_INSTALLED,
+    text: UTILITY_NOT_INSTALLED_HINT,
+    action: { label: DOWNLOAD_UTILITY, run: () => api.downloadUtility() },
+  },
+}
+
+/** Over the dimmed board while something is wrong, so it cannot be mistaken for a quiet desk.
+ *  Always there, so it can fade out as well as in. */
+export function BoardNotice({ problem }: { problem: BoardProblem | null }) {
+  const busy = useDeviceStore(s => s.busy)
+  const setStatus = useAppStore(s => s.setStatus)
+  // Keeps its words while it fades out.
+  const [last, setLast] = useState<BoardProblem>(problem ?? 'unplugged')
+  if (problem !== null && problem !== last) setLast(problem)
+  const { action, ...notice } = NOTICES[problem ?? last]
+  const shown = problem !== null
+
+  const act = useCallback(() => {
+    action?.run().catch((e: unknown) => setStatus({ kind: 'error', text: errorMessage(e) }))
+  }, [action, setStatus])
+
+  return (
+    <div
+      role="status"
+      aria-hidden={!shown}
+      inert={!shown}
+      className={`absolute inset-0 flex items-center justify-center p-6 transition-opacity ease-out ${shown ? 'opacity-100 delay-100 duration-300' : 'pointer-events-none opacity-0 duration-200'}`}
+    >
+      <div
+        className={`max-w-full transition-transform ease-out ${shown ? 'translate-y-0 scale-100 delay-100 duration-300' : 'translate-y-1 scale-[0.98] duration-200'}`}
+      >
+        <NoticeCard {...notice}>
+          {action && (
+            <button type="button" className={btnPrimary} onClick={act} disabled={busy}>
+              {action.label}
+            </button>
+          )}
+        </NoticeCard>
+      </div>
+    </div>
+  )
+}

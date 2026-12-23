@@ -8,6 +8,7 @@ use std::collections::HashMap;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::path::PathBuf;
 use std::process::{Child, ChildStdin, Command, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -185,6 +186,8 @@ struct Engine {
 pub struct Router {
     engine_path: PathBuf,
     engine: Mutex<Option<Engine>>,
+    /// Whether the last sync wanted an engine, to tell one that died from one not needed.
+    needed: AtomicBool,
     states: Arc<Mutex<Vec<RuleState>>>,
     /// Whether anyone is looking. Remembered so an engine started later is told too.
     meters: Mutex<bool>,
@@ -207,6 +210,7 @@ impl Router {
         Self {
             engine_path,
             engine: Mutex::new(None),
+            needed: AtomicBool::new(false),
             states: Arc::new(Mutex::new(Vec::new())),
             meters: Mutex::new(false),
             icons: Mutex::new(HashMap::new()),
@@ -279,7 +283,9 @@ impl Router {
         let Ok(mut engine) = self.engine.lock() else {
             return Ok(());
         };
-        if rules.is_empty() && !feed_mic {
+        let needed = !rules.is_empty() || feed_mic;
+        self.needed.store(needed, Ordering::Relaxed);
+        if !needed {
             Self::shut_down(engine.take());
             if let Ok(mut states) = self.states.lock() {
                 states.clear();
@@ -308,7 +314,19 @@ impl Router {
         Ok(())
     }
 
+    /// True when there is work for the engine and it is not running. The next `sync` starts it.
+    pub fn has_died(&self) -> bool {
+        let Ok(mut engine) = self.engine.lock() else {
+            return false;
+        };
+        self.needed.load(Ordering::Relaxed)
+            && !engine
+                .as_mut()
+                .is_some_and(|e| matches!(e.child.try_wait(), Ok(None)))
+    }
+
     pub fn stop(&self) {
+        self.needed.store(false, Ordering::Relaxed);
         if let Ok(mut engine) = self.engine.lock() {
             Self::shut_down(engine.take());
         }
@@ -398,6 +416,16 @@ mod tests {
             name: bundle_id.into(),
             channel: channel.into(),
         }
+    }
+
+    #[test]
+    fn an_engine_that_is_needed_and_not_there_has_died() {
+        let router = Router::at("/not/an/engine".into());
+        assert!(!router.has_died());
+        assert!(router.sync(&[], true, |_| {}).is_err());
+        assert!(router.has_died());
+        router.sync(&[], false, |_| {}).unwrap();
+        assert!(!router.has_died());
     }
 
     #[test]

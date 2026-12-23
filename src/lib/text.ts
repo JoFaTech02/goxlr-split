@@ -5,6 +5,25 @@ export const RETRY = 'Try again'
 
 export const GOXLR_NOT_FOUND = 'GoXLR not connected'
 export const GOXLR_UNPLUGGED_HINT = 'Plug it in and switch it on. Your apps go back to their faders by themselves.'
+
+// When something is wrong
+export const UTILITY_CLOSED = 'GoXLR Utility is closed'
+export const UTILITY_CLOSED_HINT = 'Open it to see fader levels and mutes, and to use Sleep.'
+export const OPEN_UTILITY_NOW = 'Open GoXLR Utility'
+export const UTILITY_STARTING = 'Opening GoXLR Utility'
+export const UTILITY_STARTING_HINT = 'The faders show up here in a moment.'
+export const UTILITY_NO_MIXER = 'GoXLR Utility does not see the mixer'
+export const UTILITY_NO_MIXER_HINT = 'Quit it from the menu bar, then open it again.'
+export const UTILITY_NOT_INSTALLED = 'GoXLR Utility is not installed'
+export const UTILITY_NOT_INSTALLED_HINT = 'GoXLR Split needs it to read the faders.'
+export const DOWNLOAD_UTILITY = 'Download from GitHub'
+export const ENGINE_STOPPED = 'Apps are not going to their faders'
+export const ENGINE_STOPPED_HINT = 'The part that moves the sound has stopped.'
+export const RESTART_ENGINE = 'Start it again'
+export const LOAD_FAILED = 'GoXLR Split could not load'
+export const LOAD_FAILED_HINT = 'Try again. If it keeps happening, quit it and open it again.'
+export const QUIT = 'Quit'
+
 export const goxlrConnected = (name: string) => `${name} connected`
 
 export const CREATE = 'Create devices'
@@ -65,7 +84,6 @@ export const QUIET_TITLE = 'Open, but not making sound right now'
 export const NO_FADER = 'No fader'
 export const MUTED = 'Muted'
 export const faderLabel = (letter: string) => `Fader ${letter}`
-export const UTILITY_OFF = 'Open the GoXLR Utility to see the fader positions.'
 export const MIC_HEARD = 'Apps hear'
 /** The device name without the "(GoXLR)" every split device carries: on this card it is noise. */
 export const shortDevice = (name: string) => name.replace(/\s*\([^)]*\)\s*$/, '')

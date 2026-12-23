@@ -72,8 +72,10 @@ export type PickedApp = {
 
 export type Overview = {
   status: Status
-  /** The GoXLR Utility answers and sees the mixer. Without it `mixer` is the layout it last had. */
-  utilityOn: boolean
+  /** Unless it is ready, `mixer` is the layout the GoXLR Utility last had. */
+  utility: UtilityState
+  /** Apps are routed, and what routes them has died. */
+  engineStopped: boolean
   mixer: MixerChannel[]
   /** What the Chat Mic carries besides the mic: what others on a call hear too. Empty when nothing, or unknown. */
   chatMicExtras: string[]
@@ -95,6 +97,9 @@ export type Overview = {
   /** Start the GoXLR Utility along with this app. */
   openUtility: boolean
 }
+
+/** reconnecting: it had the mixer and is about to have it again, as after a plug-in. */
+export type UtilityState = 'ready' | 'starting' | 'reconnecting' | 'noMixer' | 'closed' | 'notInstalled'
 
 export type MicDriverState = 'missing' | 'outdated' | 'ready'
 

@@ -61,7 +61,7 @@ GoXLR Split fills that gap. It is not a second mixer: faders, mutes, effects and
 ### Prerequisites
 
 - A Mac with a GoXLR or GoXLR Mini connected. Built and tested on macOS 27.
-- The [GoXLR Utility](https://github.com/GoXLR-on-Linux/goxlr-utility), running. Without it routing still works, but fader names, positions and mutes are not shown.
+- The [GoXLR Utility](https://github.com/GoXLR-on-Linux/goxlr-utility), installed. GoXLR Split starts it in the background. While it is closed the mixer says so, and apps keep the channels you gave them.
 - Xcode command line tools (for `swiftc`), Rust (stable) and Node.js.
 
 ### Install
@@ -122,7 +122,7 @@ python3 scripts/contrast.py
 - **The Mac's mic is silent after GoXLR Split quits.** The Chat Mic is fed by GoXLR Split's engine, so it only carries sound while the app runs. Turn on "Start at login" in Setup.
 - **The GoXLR Utility's sampler records only your voice.** On a Mac it records the Stream Mix, not the Sampler mix. Tick the channel under Stream Mix in the GoXLR Utility's Routing while sampling.
 - **Every split device shows under both input and output in other apps.** Each one wraps the whole GoXLR, and macOS cannot make an aggregate device one-way. Pick outputs for sound and inputs for the microphone.
-- **No fader names or percentages.** The GoXLR Utility is not running.
+- **The mixer says the GoXLR Utility is closed.** Open it from the button there. Turn on "Start the GoXLR Utility too" in Setup to have it started for you.
 
 ---
 

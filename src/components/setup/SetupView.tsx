@@ -53,7 +53,7 @@ import {
 import type { MicDriverState, Place, Theme } from '../../lib/types'
 import { btnDangerSmall, btnRemoveSmall, btnRestart, btnSecondarySmall, chip, chipProblem, hint, panel } from '../../lib/ui'
 import { useAppStore } from '../../stores/appStore'
-import { useDeviceStore, useExistingCount } from '../../stores/deviceStore'
+import { useDeviceStore, useExistingCount, useUtilityOn } from '../../stores/deviceStore'
 import { Mark } from '../ui/Mark'
 import { Segmented } from '../ui/Segmented'
 import { Switch } from '../ui/Switch'
@@ -372,7 +372,7 @@ function DesignGroup() {
 }
 
 function ShowGroup() {
-  const utilityOn = useDeviceStore(s => s.overview?.utilityOn ?? false)
+  const utilityOn = useUtilityOn()
   // Its end would wake the desk.
   const asleep = useDeviceStore(s => s.overview?.asleep ?? false)
   const setStatus = useAppStore(s => s.setStatus)

@@ -16,7 +16,7 @@ use crate::split::{self, SplitError, Status, DEFAULT_OUTPUT_LABEL, SPECS};
 use crate::stand_in::{self, Memory};
 use crate::suggest;
 use crate::tray;
-use crate::utility::{self, Desk, MixerChannel, UtilityError};
+use crate::utility::{self, Desk, MixerChannel, UtilityError, UtilityState};
 
 pub const OVERVIEW_CHANGED: &str = "overview-changed";
 pub const LEVELS: &str = "levels";
@@ -73,8 +73,10 @@ pub struct Overview {
     pub status: Status,
     /// The five outputs as the mixer has them: fader, name, mute, volume.
     /// Plain channel names when the GoXLR Utility is not running.
-    /// The GoXLR Utility answers and sees the mixer. Without it `mixer` is the layout it last had.
-    pub utility_on: bool,
+    /// Unless it is ready, `mixer` is the layout the Utility last had.
+    pub utility: UtilityState,
+    /// Apps are routed, and what routes them has died.
+    pub engine_stopped: bool,
     pub mixer: Vec<MixerChannel>,
     /// What the Chat Mic carries besides the mic: what others on a call hear too.
     /// Empty when nothing is, or when the GoXLR Utility is not running to ask.
@@ -194,14 +196,15 @@ pub fn overview(app: &AppHandle, status: Status) -> Overview {
     // The mixer before the desk: a Utility on its way out goes from the user's profile to Sleep,
     // so a desk that is still on the user's profile vouches for the mixer read before it.
     let labels = mixer_labels();
-    let live = utility::mixer_channels(&labels);
+    let (live, utility) = utility::look(&labels, status.goxlr.is_some());
     let desk = utility::desk().ok();
     if let (Some(mixer), Some(desk)) = (&live, &desk) {
         remember_faders(&app.state::<AppSettings>(), mixer, desk);
     }
     let overview = Overview {
         status,
-        utility_on: live.is_some(),
+        utility,
+        engine_stopped: router.has_died(),
         mixer: live.unwrap_or_else(|| utility::remembered_channels(&labels, &settings.faders)),
         chat_mic_extras: desk
             .as_ref()
@@ -378,6 +381,29 @@ pub async fn set_show_quiet_apps(
 ) -> Result<Overview, AppError> {
     settings.update(|s| s.show_quiet_apps = enabled)?;
     Ok(overview(&app, split::status()))
+}
+
+/// The Open button on the mixer, when the Utility is closed.
+#[tauri::command]
+pub async fn start_utility(app: AppHandle) -> Result<Overview, AppError> {
+    utility::start_in_background()?;
+    Ok(overview(&app, split::status()))
+}
+
+#[tauri::command]
+pub async fn download_utility() -> Result<(), AppError> {
+    Ok(utility::open_download_page()?)
+}
+
+#[tauri::command]
+pub async fn restart_engine(app: AppHandle) -> Result<Overview, AppError> {
+    sync_routes(&app)?;
+    Ok(overview(&app, split::status()))
+}
+
+#[tauri::command]
+pub fn quit(app: AppHandle) {
+    app.exit(0);
 }
 
 #[tauri::command]

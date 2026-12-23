@@ -1,7 +1,7 @@
 import type { Api } from './api'
 import { screenshotMode } from './screenshot'
 import { findApps } from './tauriApi'
-import type { AppRow, MixerChannel, Overview, PickedApp, SplitDevice } from './types'
+import type { AppRow, MixerChannel, Overview, PickedApp, SplitDevice, UtilityState } from './types'
 
 // Made-up data, for two things:
 // - Working on the window in a browser (`npm run dev`). Add ?state=missing or ?state=offline
@@ -64,6 +64,9 @@ const SHOWCASE_LEVELS: Record<string, number> = {
 }
 const SHOWCASE_MIC = 0.3
 
+/** `?state=closed` and so on show the mixer as it is when the GoXLR Utility is not there. */
+const UTILITY_STATES: UtilityState[] = ['starting', 'reconnecting', 'noMixer', 'closed', 'notInstalled']
+
 let overview: Overview = {
   status: {
     goxlr: state === 'offline' ? null : 'GoXLR',
@@ -81,7 +84,8 @@ let overview: Overview = {
     defaultInput: 'Chat Mic (GoXLR)',
     defaultsAreOurs: true,
   },
-  utilityOn: state !== 'utility-closed',
+  utility: UTILITY_STATES.find(s => s === state) ?? 'ready',
+  engineStopped: state === 'engineStopped',
   mixer: screenshotMode ? SHOWCASE_MIXER : [
     { channel: 'Mic', fader: 'A', faderName: 'Mic', muted: false, volume: 100 },
     { channel: 'System', fader: 'D', faderName: 'System', muted: false, volume: 58 },
@@ -112,7 +116,7 @@ let overview: Overview = {
   showIn: 'menu-bar',
   openUtility: true,
   asleep: false,
-  canSleep: state !== 'utility-closed',
+  canSleep: !UTILITY_STATES.some(s => s === state),
 }
 
 if (state === 'missing') {
@@ -138,7 +142,7 @@ const result = async (): Promise<Overview> => {
 }
 
 export const mockApi: Api = {
-  getOverview: result,
+  getOverview: () => (state === 'broken' ? Promise.reject(new Error('Made to fail')) : result()),
   createDevices: () => {
     overview.status.devices = overview.status.devices.map(d => ({ ...d, state: 'ok' }))
     return result()
@@ -188,6 +192,16 @@ export const mockApi: Api = {
     overview = { ...overview, asleep }
     return result()
   },
+  startUtility: () => {
+    overview = { ...overview, utility: 'starting' }
+    return result()
+  },
+  downloadUtility: async () => {},
+  restartEngine: () => {
+    overview = { ...overview, engineStopped: false }
+    return result()
+  },
+  quit: async () => {},
   setOpenUtility: enabled => {
     overview.openUtility = enabled
     return result()
@@ -232,7 +246,7 @@ export const mockApi: Api = {
   },
   onMixerChanged: handler => {
     // A screenshot wants the faders to hold still.
-    if (screenshotMode || !overview.utilityOn) return () => {}
+    if (screenshotMode || overview.utility !== 'ready') return () => {}
     // Somebody riding the Discord fader.
     let t = 0
     const timer = window.setInterval(() => {

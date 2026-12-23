@@ -1,4 +1,4 @@
-import { ChevronDown, ChevronRight, Mic, TriangleAlert, Unplug, VolumeX } from 'lucide-react'
+import { ChevronDown, ChevronRight, Mic, TriangleAlert, VolumeX } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { errorMessage } from '../../lib/api'
 import { MIC, drive } from '../../lib/meters'
@@ -11,8 +11,6 @@ import {
   MIC_CHANNEL,
   FRIENDS_HEAR,
   FRIEND_SOURCES,
-  GOXLR_NOT_FOUND,
-  GOXLR_UNPLUGGED_HINT,
   MIC_HEARD,
   shortDevice,
   MIC_NONE,
@@ -21,7 +19,6 @@ import {
   NO_FADER,
   QUIET_TITLE,
   SYSTEM,
-  UTILITY_OFF,
   faderLabel,
   quietApps,
   statusRouted,
@@ -29,12 +26,13 @@ import {
   volumeText,
 } from '../../lib/text'
 import type { AppRow, MixerChannel } from '../../lib/types'
-import { chipName, dimmed, panel, dropHint, faderFill, hint, levelFill, meterTrack, muteBadge, strip, stripAction, stripName, stripSub, stripTarget } from '../../lib/ui'
+import { chipName, dimmed, dropHint, faderFill, hint, levelFill, meterTrack, muteBadge, strip, stripAction, stripName, stripSub, stripTarget } from '../../lib/ui'
 import { useAppStore } from '../../stores/appStore'
-import { useConnected, useDeviceStore } from '../../stores/deviceStore'
+import { useBoardProblem, useDeviceStore, useUtilityOn } from '../../stores/deviceStore'
 import { Switch } from '../ui/Switch'
 import { AddAppDialog } from './AddAppDialog'
 import { AppChip, DRAG_TYPE, GhostChip } from './AppChip'
+import { BoardNotice } from './BoardNotice'
 
 /** A muted channel steps back: its name and its apps fade, the mute badge does not. */
 const MUTED_LOOK = 'opacity-45'
@@ -49,14 +47,15 @@ export function Board() {
   const pending = useAppStore(s => s.pendingApps)
   const removePendingApp = useAppStore(s => s.removePendingApp)
   const setStatus = useAppStore(s => s.setStatus)
-  const connected = useConnected()
+  const problem = useBoardProblem()
+  const clear = problem === null
 
   // Left to right as on the desk: faders by letter, then the channels without one.
   const ordered = useMemo(
     () => [...(mixer ?? [])].sort((a, b) => (a.fader ?? 'Z').localeCompare(b.fader ?? 'Z')),
     [mixer],
   )
-  const utilityOn = useDeviceStore(s => s.overview?.utilityOn ?? false)
+  const utilityOn = useUtilityOn()
 
   // Apps added by hand sit on System until they are moved, like any other app.
   const rows = useMemo(() => {
@@ -113,14 +112,15 @@ export function Board() {
   const hiddenSome = strips.length < ordered.length
 
   const anyRouted = rows.some(r => r.channel !== SYSTEM)
-  const locked = !connected || busy
+  const locked = !clear || busy
 
   return (
     <div className="relative flex h-full min-h-0 flex-col gap-3">
       <ul
-        aria-hidden={!connected}
+        aria-hidden={!clear}
+        inert={!clear}
         // Comes back slower than it goes, so reconnecting reads as the desk opening up again.
-        className={`grid min-h-0 flex-1 gap-2 transition-[opacity,filter] ease-out ${connected ? 'duration-500' : `${dimmed} pointer-events-none blur-sm duration-300`}`}
+        className={`grid min-h-0 flex-1 gap-2 transition-[opacity,filter] ease-out ${clear ? 'duration-500' : `${dimmed} pointer-events-none blur-sm duration-300`}`}
         style={{ gridTemplateColumns: `repeat(${Math.max(strips.length, 1)}, minmax(0, 1fr))` }}
       >
         {strips.map(channel =>
@@ -140,32 +140,12 @@ export function Board() {
           ),
         )}
       </ul>
-      <p aria-hidden={!connected} className={`${hint} px-1 transition-opacity duration-300 ${connected ? '' : 'opacity-0'}`}>
-        {!utilityOn ? UTILITY_OFF : anyRouted ? BOARD_HINT : BOARD_FIRST_USE}
+      <p aria-hidden={!clear} className={`${hint} px-1 transition-opacity duration-300 ${clear ? '' : 'opacity-0'}`}>
+        {anyRouted ? BOARD_HINT : BOARD_FIRST_USE}
         {hiddenSome ? ` ${HIDDEN_CHANNELS_HINT}` : ''}
       </p>
-      <Unplugged shown={!connected} />
+      <BoardNotice problem={problem} />
       <AddAppDialog outputs={outputs} />
-    </div>
-  )
-}
-
-/** Over the dimmed board while the GoXLR is gone, so it cannot be mistaken for a quiet desk. */
-/** Always there, so it can fade out as well as in. */
-function Unplugged({ shown }: { shown: boolean }) {
-  return (
-    <div
-      role="status"
-      aria-hidden={!shown}
-      className={`pointer-events-none absolute inset-0 flex items-center justify-center p-6 transition-opacity ease-out ${shown ? 'opacity-100 delay-100 duration-300' : 'opacity-0 duration-200'}`}
-    >
-      <div
-        className={`${panel} flex max-w-sm flex-col items-center gap-2 px-6 py-5 text-center transition-transform ease-out ${shown ? 'translate-y-0 scale-100 delay-100 duration-300' : 'translate-y-1 scale-[0.98] duration-200'}`}
-      >
-        <Unplug className="size-7 text-warning" strokeWidth={1.5} />
-        <p className="text-title font-semibold text-ink">{GOXLR_NOT_FOUND}</p>
-        <p className="text-body text-ink-muted">{GOXLR_UNPLUGGED_HINT}</p>
-      </div>
     </div>
   )
 }

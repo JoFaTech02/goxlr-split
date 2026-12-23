@@ -6,8 +6,10 @@
 
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpStream, ToSocketAddrs};
+use std::path::Path;
 use std::process::{Command, Stdio};
-use std::time::Duration;
+use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -16,6 +18,10 @@ use serde_json::Value;
 pub const APP_NAME: &str = "GoXLR Utility";
 /// The part of it that talks to the mixer. It runs with or without the Utility's window.
 const DAEMON: &str = "goxlr-daemon";
+const BUNDLE_ID: &str = "com.github.goxlr-on-linux.goxlr-utility";
+const DOWNLOAD_PAGE: &str = "https://github.com/GoXLR-on-Linux/goxlr-utility/releases/latest";
+/// How long it gets to come up and find the mixer before the window says something is wrong.
+const START_TIMEOUT: Duration = Duration::from_secs(15);
 const UTILITY_ADDRESS: &str = "localhost:14564";
 const REQUEST: &[u8] = b"GET /api/get-devices HTTP/1.0\r\nHost: localhost\r\n\r\n";
 const COMMAND_PATH: &str = "/api/command";
@@ -79,21 +85,171 @@ pub fn remembered_channels(channels: &[&str], places: &[FaderPlace]) -> Vec<Mixe
         .collect()
 }
 
-/// Starts the Utility behind whatever the user is doing. Does nothing when it already runs:
-/// asking it to open again can bring its window up.
-pub fn start_in_background() {
-    let running = Command::new("pgrep")
+/// How the Utility is doing, as far as the window has something to say about it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum UtilityState {
+    /// It answers and sees the mixer.
+    Ready,
+    Starting,
+    /// It had the mixer and is about to have it again, as after a plug-in. Nothing to tell.
+    Reconnecting,
+    /// It runs, but has not found the mixer in good time.
+    NoMixer,
+    Closed,
+    NotInstalled,
+}
+
+#[derive(Debug, Clone, Copy)]
+enum Seen {
+    Mixer,
+    NoMixer,
+    /// The process is there, but does not answer.
+    Silent,
+    NotRunning,
+    NotInstalled,
+}
+
+/// What came before: one look cannot tell a Utility on its way up from one on its way out.
+struct Watch {
+    coming_up_since: Option<Instant>,
+    /// This app asked it to start, so for a while there may be no process to see yet.
+    asked: bool,
+    was_ready: bool,
+}
+
+static WATCH: Mutex<Watch> = Mutex::new(Watch::new());
+
+impl Watch {
+    const fn new() -> Self {
+        Self {
+            coming_up_since: None,
+            asked: false,
+            was_ready: false,
+        }
+    }
+
+    fn ask(&mut self, now: Instant) {
+        *self = Self {
+            coming_up_since: Some(now),
+            asked: true,
+            was_ready: false,
+        };
+    }
+
+    fn judge(&mut self, seen: Seen, now: Instant) -> UtilityState {
+        let in_time = |since: Instant| now.duration_since(since) < START_TIMEOUT;
+        match seen {
+            Seen::Mixer => {
+                *self = Self {
+                    was_ready: true,
+                    ..Self::new()
+                };
+                UtilityState::Ready
+            }
+            Seen::Silent if self.was_ready => UtilityState::Closed,
+            Seen::NoMixer | Seen::Silent => {
+                if !in_time(*self.coming_up_since.get_or_insert(now)) {
+                    UtilityState::NoMixer
+                } else if self.was_ready {
+                    UtilityState::Reconnecting
+                } else {
+                    UtilityState::Starting
+                }
+            }
+            Seen::NotRunning if self.asked && self.coming_up_since.is_some_and(in_time) => {
+                UtilityState::Starting
+            }
+            Seen::NotRunning => {
+                *self = Self::new();
+                UtilityState::Closed
+            }
+            Seen::NotInstalled => {
+                *self = Self::new();
+                UtilityState::NotInstalled
+            }
+        }
+    }
+
+    /// Without the GoXLR no Utility can see a mixer, so the clock starts over at the plug-in.
+    fn unplugged(&mut self) -> UtilityState {
+        self.coming_up_since = None;
+        self.asked = false;
+        UtilityState::Reconnecting
+    }
+}
+
+fn watch() -> MutexGuard<'static, Watch> {
+    WATCH.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// The channels when the Utility has them, and how it is doing.
+pub fn look(channels: &[&str], goxlr: bool) -> (Option<Vec<MixerChannel>>, UtilityState) {
+    let body = fetch();
+    let mixer = body.as_deref().and_then(|body| parse(body, channels));
+    if !goxlr {
+        return (mixer, watch().unplugged());
+    }
+    let seen = if mixer.is_some() {
+        Seen::Mixer
+    } else if body.is_some() {
+        Seen::NoMixer
+    } else if is_running() {
+        Seen::Silent
+    } else if is_installed() {
+        Seen::NotRunning
+    } else {
+        Seen::NotInstalled
+    };
+    (mixer, watch().judge(seen, Instant::now()))
+}
+
+fn is_running() -> bool {
+    Command::new("pgrep")
         .args(["-x", DAEMON])
         .stdout(Stdio::null())
         .status()
-        .is_ok_and(|status| status.success());
-    if running {
-        return;
+        .is_ok_and(|status| status.success())
+}
+
+fn is_installed() -> bool {
+    // Where its installer puts it. Spotlight is only asked about a copy somebody moved.
+    Path::new("/Applications")
+        .join(format!("{APP_NAME}.app"))
+        .exists()
+        || Command::new("mdfind")
+            .arg(format!("kMDItemCFBundleIdentifier == '{BUNDLE_ID}'"))
+            .output()
+            .is_ok_and(|found| !found.stdout.is_empty())
+}
+
+/// From here on it counts as starting, also in the moment before there is a process to see.
+pub fn expect_start() {
+    watch().ask(Instant::now());
+}
+
+/// Starts the Utility behind whatever the user is doing. A running one is left alone: asking
+/// it to open again can bring its window up.
+pub fn start_in_background() -> Result<(), UtilityError> {
+    expect_start();
+    if is_running() {
+        return Ok(());
     }
-    match Command::new("open").args(["-g", "-a", APP_NAME]).status() {
-        Ok(status) if status.success() => {}
-        Ok(status) => eprintln!("Could not start the {APP_NAME}: open gave {status}"),
-        Err(e) => eprintln!("Could not start the {APP_NAME}: {e}"),
+    let opened = Command::new("open").args(["-g", "-a", APP_NAME]).status();
+    if opened.is_ok_and(|status| status.success()) {
+        return Ok(());
+    }
+    *watch() = Watch::new();
+    Err(UtilityError::WouldNotStart)
+}
+
+/// Its download page, in the browser.
+pub fn open_download_page() -> Result<(), UtilityError> {
+    let opened = Command::new("open").arg(DOWNLOAD_PAGE).status();
+    if opened.is_ok_and(|status| status.success()) {
+        Ok(())
+    } else {
+        Err(UtilityError::NoBrowser)
     }
 }
 
@@ -101,6 +257,10 @@ pub fn start_in_background() {
 pub enum UtilityError {
     #[error("The GoXLR Utility is not answering. Open it and try again.")]
     NotRunning,
+    #[error("Could not start the GoXLR Utility. Open it from the Applications folder.")]
+    WouldNotStart,
+    #[error("Could not open the download page in the browser.")]
+    NoBrowser,
     #[error("The GoXLR Utility said no: {0}")]
     Refused(String),
     #[error("The GoXLR Utility has no profile named Sleep. Make one there with every light off.")]
@@ -156,10 +316,6 @@ impl Desk {
             .map(|(source, _)| source.clone())
             .collect()
     }
-}
-
-pub fn mixer_channels(channels: &[&str]) -> Option<Vec<MixerChannel>> {
-    parse(&fetch()?, channels)
 }
 
 pub fn desk() -> Result<Desk, UtilityError> {
@@ -420,6 +576,50 @@ mod tests {
         assert_eq!(kept[0].fader.as_deref(), Some("B"));
         assert_eq!(kept[0].fader_name.as_deref(), Some("Spotify"));
         assert_eq!(kept[1].fader, None);
+    }
+
+    #[test]
+    fn a_utility_this_app_started_is_starting_until_it_takes_too_long() {
+        let start = Instant::now();
+        let late = start + START_TIMEOUT;
+        let mut watch = Watch::new();
+        watch.ask(start);
+        assert_eq!(watch.judge(Seen::NotRunning, start), UtilityState::Starting);
+        assert_eq!(watch.judge(Seen::Silent, start), UtilityState::Starting);
+        assert_eq!(watch.judge(Seen::NoMixer, late), UtilityState::NoMixer);
+        assert_eq!(watch.judge(Seen::Mixer, late), UtilityState::Ready);
+    }
+
+    #[test]
+    fn a_start_that_came_to_nothing_ends_as_closed() {
+        let start = Instant::now();
+        let mut watch = Watch::new();
+        watch.ask(start);
+        let late = start + START_TIMEOUT;
+        assert_eq!(watch.judge(Seen::NotRunning, late), UtilityState::Closed);
+    }
+
+    #[test]
+    fn a_utility_that_quits_is_closed_and_never_starting() {
+        let now = Instant::now();
+        let mut watch = Watch::new();
+        watch.judge(Seen::Mixer, now);
+        assert_eq!(watch.judge(Seen::Silent, now), UtilityState::Closed);
+        assert_eq!(watch.judge(Seen::NotRunning, now), UtilityState::Closed);
+    }
+
+    #[test]
+    fn a_plug_in_gives_the_utility_time_to_find_the_mixer_again() {
+        let now = Instant::now();
+        let mut watch = Watch::new();
+        watch.judge(Seen::Mixer, now);
+        watch.unplugged();
+        let back = now + START_TIMEOUT * 10;
+        assert_eq!(watch.judge(Seen::NoMixer, back), UtilityState::Reconnecting);
+        assert_eq!(
+            watch.judge(Seen::NoMixer, back + START_TIMEOUT),
+            UtilityState::NoMixer
+        );
     }
 
     #[test]

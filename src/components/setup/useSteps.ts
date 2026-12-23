@@ -48,7 +48,7 @@ export function useSteps() {
   )
 
   const goxlr = overview?.status.goxlr ?? null
-  const utilityOn = overview?.utilityOn ?? false
+  const utilityOn = overview?.utility === 'ready'
   const routed = overview?.apps.find(a => a.channel !== SYSTEM)
   const micDriver = overview?.micDriver ?? 'missing'
   const steps: Step[] = [

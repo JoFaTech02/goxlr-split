@@ -53,6 +53,10 @@ pub fn run() {
             devices::run_show,
             devices::set_asleep,
             devices::set_open_utility,
+            devices::start_utility,
+            devices::download_utility,
+            devices::restart_engine,
+            devices::quit,
             devices::set_design,
             devices::set_friends_hear,
             devices::set_show_in,
@@ -74,6 +78,11 @@ pub fn run() {
             if screenshot {
                 tray::show_for_screenshot(app.handle());
                 return Ok(());
+            }
+            // Said before the window opens, so it never calls the Utility closed for the moment
+            // until `watch` starts it.
+            if app.state::<AppSettings>().get().open_utility {
+                utility::expect_start();
             }
             tray::create(app.handle())?;
             tray::apply_presence(app.handle());
@@ -152,7 +161,9 @@ fn watch(app: AppHandle) {
             if status.goxlr.is_some() && !utility_started {
                 utility_started = true;
                 if settings.open_utility {
-                    utility::start_in_background();
+                    if let Err(e) = utility::start_in_background() {
+                        eprintln!("{e}");
+                    }
                 }
             }
             // The driver's mic just appeared, after an install or an update: with the
