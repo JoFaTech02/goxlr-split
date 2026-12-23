@@ -558,8 +558,10 @@ final class Route {
         guard let old = replacing else { return }
         if hasStarted.pointee || DispatchTime.now() >= limit {
             replacing = nil
-            old.stop()
+            // Handed over before the old one is taken down, which can take a while on a busy Mac.
+            old.mayPlay.pointee = false
             mayPlay.pointee = true
+            old.stop()
             return
         }
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.01) { [weak self] in self?.takeOver(limit: limit) }
