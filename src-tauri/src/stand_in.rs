@@ -240,6 +240,16 @@ mod tests {
     }
 
     #[test]
+    fn a_dead_goxlr_still_on_the_list_does_not_make_macos_move_look_like_a_choice() {
+        let mut side = Side::default();
+        assert_eq!(input(&mut side, 2, &connected()), None);
+        let mut leaving = connected();
+        leaving.last_mut().expect("the GoXLR").dead = true;
+        assert_eq!(input(&mut side, 4, &leaving), Some(5));
+        assert_eq!(side.standing_in.as_deref(), Some("built-in"));
+    }
+
+    #[test]
     fn a_device_picked_before_the_unplug_stays() {
         let mut side = Side::default();
         assert_eq!(input(&mut side, 2, &connected()), None);

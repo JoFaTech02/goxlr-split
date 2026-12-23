@@ -75,6 +75,7 @@ const PROP_NAME: u32 = fourcc(b"lnam");
 const PROP_DEVICE_UID: u32 = fourcc(b"uid ");
 const PROP_STEREO_PAIR: u32 = fourcc(b"dch2");
 const PROP_TRANSPORT: u32 = fourcc(b"tran");
+const PROP_IS_ALIVE: u32 = fourcc(b"livn");
 const PROP_STREAMS: u32 = fourcc(b"stm#");
 const PROP_SUB_DEVICES: u32 = fourcc(b"grup");
 const PROP_DEFAULT_OUTPUT: u32 = fourcc(b"dOut");
@@ -129,6 +130,8 @@ pub struct Snapshot {
     pub transport: u32,
     pub outputs: bool,
     pub inputs: bool,
+    /// Unplugged, but still on the device list. That can last a second.
+    pub dead: bool,
 }
 
 impl Snapshot {
@@ -250,11 +253,11 @@ fn stereo_pair(id: DeviceId, direction: Direction) -> Option<(u32, u32)> {
     (status == 0).then_some((pair[0], pair[1]))
 }
 
-fn transport(id: DeviceId) -> u32 {
-    let addr = address(PROP_TRANSPORT, SCOPE_GLOBAL);
-    let mut value = TRANSPORT_UNKNOWN;
+fn u32_property(id: DeviceId, selector: u32) -> Option<u32> {
+    let addr = address(selector, SCOPE_GLOBAL);
+    let mut value: u32 = 0;
     let mut size = size_of::<u32>() as u32;
-    // SAFETY: `value` is the single UInt32 this property returns.
+    // SAFETY: only used for properties that return a single UInt32, which is `value`.
     let status = unsafe {
         AudioObjectGetPropertyData(
             id,
@@ -265,11 +268,15 @@ fn transport(id: DeviceId) -> u32 {
             (&raw mut value).cast(),
         )
     };
-    if status == 0 {
-        value
-    } else {
-        TRANSPORT_UNKNOWN
-    }
+    (status == 0).then_some(value)
+}
+
+fn transport(id: DeviceId) -> u32 {
+    u32_property(id, PROP_TRANSPORT).unwrap_or(TRANSPORT_UNKNOWN)
+}
+
+fn is_alive(id: DeviceId) -> bool {
+    u32_property(id, PROP_IS_ALIVE).is_some_and(|alive| alive != 0)
 }
 
 fn has_streams(id: DeviceId, direction: Direction) -> bool {
@@ -295,6 +302,7 @@ pub fn snapshots() -> Vec<Snapshot> {
                 transport: transport(id),
                 outputs: has_streams(id, Direction::Output),
                 inputs: has_streams(id, Direction::Input),
+                dead: !is_alive(id),
             })
         })
         .collect()

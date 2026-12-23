@@ -72,7 +72,7 @@ func isAlive(_ device: AudioObjectID) -> Bool {
 
 /// Plugging the GoXLR in changes the device list several times in a row. Nothing is built on it
 /// until the list has been quiet this long, so no device is made on a GoXLR that is still appearing.
-let goxlrSettle = 1.5
+let goxlrSettle = 0.5
 
 /// Whether the GoXLR is there and settled enough to build on.
 final class GoXLRPresence {
@@ -944,6 +944,11 @@ final class Engine {
         reconcile()
     }
 
+    /// An app already waiting to move the output gets its routes now, not after another pause.
+    func goxlrSettled() {
+        if owesReady { reconcile() } else { reconcileSoon() }
+    }
+
     private func reconcile() {
         // Its routes went when it left. A reconcile is due once it has settled.
         if presence.settling { return }
@@ -1024,7 +1029,7 @@ func run() -> Never {
         } else if presence.settling {
             afterSettle?.cancel()
             let work = DispatchWorkItem {
-                engine.reconcileSoon()
+                engine.goxlrSettled()
                 chatMic.update()
             }
             afterSettle = work

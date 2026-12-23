@@ -24,7 +24,7 @@ const ENGINE_NAME: &str = "goxlr-route";
 /// CoreAudio can hang the scan for good, and every window update would wait behind it.
 const SCAN_TIMEOUT: Duration = Duration::from_secs(5);
 
-/// The engine waits 1.5 seconds for a GoXLR that was just plugged in, then makes the routes.
+/// The engine waits half a second for a GoXLR that was just plugged in, then makes the routes.
 const READY_TIMEOUT: Duration = Duration::from_secs(5);
 
 /// An app as the engine reports it: one that uses sound, or one asked about by ID or path.
