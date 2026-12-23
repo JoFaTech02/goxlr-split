@@ -431,24 +431,26 @@ extern "C" fn on_device_list_changed(
     0
 }
 
-/// Sends on `sender` whenever a device is added or removed. CoreAudio calls
+/// Sends on `sender` whenever a device is added or removed or a default changes. CoreAudio calls
 /// back on its own thread, so nothing polls and an idle app does no work.
 pub fn watch_device_list(sender: Sender<()>) -> Result<(), OsStatus> {
     if DEVICE_LIST_CHANGED.set(Mutex::new(sender)).is_err() {
         return Ok(());
     }
-    let addr = address(PROP_DEVICES, SCOPE_GLOBAL);
-    // SAFETY: the callback is a static function and uses no client data.
-    let status = unsafe {
-        AudioObjectAddPropertyListener(
-            SYSTEM_OBJECT,
-            &addr,
-            on_device_list_changed,
-            std::ptr::null_mut(),
-        )
-    };
-    match status {
-        0 => Ok(()),
-        status => Err(status),
+    for property in [PROP_DEVICES, PROP_DEFAULT_OUTPUT, PROP_DEFAULT_INPUT] {
+        let addr = address(property, SCOPE_GLOBAL);
+        // SAFETY: the callback is a static function and uses no client data.
+        let status = unsafe {
+            AudioObjectAddPropertyListener(
+                SYSTEM_OBJECT,
+                &addr,
+                on_device_list_changed,
+                std::ptr::null_mut(),
+            )
+        };
+        if status != 0 {
+            return Err(status);
+        }
     }
+    Ok(())
 }

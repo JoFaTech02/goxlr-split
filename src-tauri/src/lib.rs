@@ -179,14 +179,22 @@ fn watch(app: AppHandle) {
                 }
             }
             had_mic = has_mic;
-            if settings.use_defaults {
-                devices::update_mac_devices(&app, stand_in::follow_goxlr);
-                status = split::status();
-            }
             // The engine follows device changes itself; this only makes sure it is
             // running when there are routes, and restarts it if it ever died.
+            // Before the output moves back, which waits for it.
             if let Err(e) = devices::sync_routes(&app) {
                 eprintln!("{e}");
+            }
+            if settings.use_defaults {
+                devices::update_mac_devices(&app, |memory| {
+                    stand_in::follow_goxlr(memory, |output| {
+                        // The window need not wait for the sound.
+                        let _ =
+                            app.emit(OVERVIEW_CHANGED, devices::overview(&app, split::status()));
+                        app.state::<Router>().prepare_output(output);
+                    });
+                });
+                status = split::status();
             }
             let _ = app.emit(OVERVIEW_CHANGED, devices::overview(&app, status));
         }

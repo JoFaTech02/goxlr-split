@@ -159,6 +159,7 @@ mod tests {
                 input: Side {
                     before: Some("usb-mic".into()),
                     standing_in: Some("usb-mic".into()),
+                    on_goxlr: false,
                 },
             },
             open_utility: false,

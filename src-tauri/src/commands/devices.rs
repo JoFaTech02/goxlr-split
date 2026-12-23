@@ -321,7 +321,7 @@ pub async fn set_keep_devices(
 }
 
 /// Lets `change` work on what is remembered about the Mac's own devices, and saves the result.
-pub fn update_mac_devices(app: &AppHandle, change: fn(&mut Memory)) {
+pub fn update_mac_devices(app: &AppHandle, change: impl FnOnce(&mut Memory)) {
     let settings = app.state::<AppSettings>();
     let before = settings.get().mac_devices;
     let mut memory = before.clone();
