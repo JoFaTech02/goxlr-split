@@ -12,6 +12,7 @@ pub mod suggest;
 mod tray;
 pub mod utility;
 
+use std::cell::Cell;
 use std::sync::mpsc;
 use std::sync::Mutex;
 use std::time::Duration;
@@ -203,14 +204,23 @@ fn watch(app: AppHandle) {
                 eprintln!("{e}");
             }
             if settings.use_defaults {
+                let early = Cell::new(None);
                 devices::update_mac_devices(&app, |memory| {
                     stand_in::follow_goxlr(memory, |output| {
-                        // The window need not wait for the sound.
-                        let _ =
-                            app.emit(OVERVIEW_CHANGED, devices::overview(&app, split::status()));
+                        // The window need not wait for the sound, nor the sound for the window.
+                        let app = app.clone();
+                        let handle = app.clone();
+                        early.set(Some(std::thread::spawn(move || {
+                            let overview = devices::overview(&handle, split::status());
+                            let _ = handle.emit(OVERVIEW_CHANGED, overview);
+                        })));
                         app.state::<Router>().prepare_output(output);
                     });
                 });
+                // Or it could land after the one below, and show the window old news.
+                if let Some(early) = early.take() {
+                    let _ = early.join();
+                }
                 status = split::status();
             }
             had_goxlr = status.goxlr.is_some();
