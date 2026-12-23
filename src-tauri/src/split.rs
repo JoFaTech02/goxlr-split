@@ -151,6 +151,10 @@ pub fn find_goxlr(snapshots: &[Snapshot]) -> Option<&Snapshot> {
         .find(|s| s.uid.contains(GOXLR_UID_MARKER) && s.sub_devices.is_empty() && !is_ours(s))
 }
 
+pub fn goxlr_present() -> bool {
+    find_goxlr(&coreaudio::snapshots()).is_some()
+}
+
 fn driver_mic(snapshots: &[Snapshot]) -> Option<&Snapshot> {
     snapshots.iter().find(|s| s.uid == CHAT_MIC_DRIVER_UID)
 }

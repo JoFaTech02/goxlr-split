@@ -28,8 +28,21 @@ const HIDDEN_ARG: &str = "--hidden";
 /// A window on made-up data for screenshots, and nothing else: no menu bar item, no
 /// devices, no audio engine. Safe to run beside the real app with `open -n`.
 const SCREENSHOT_ARG: &str = "--screenshot";
-/// Plugging the GoXLR in changes the device list several times in a row.
+/// Device changes arrive in bursts, and are acted on once the list has been quiet this long.
 const SETTLE: Duration = Duration::from_millis(1500);
+/// The same, once the GoXLR has come or gone: the sound waits for this.
+const GOXLR_SETTLE: Duration = Duration::from_millis(500);
+
+/// How long to wait for quiet. Only a GoXLR that differs from the last look gets the short wait.
+/// During an unplug macOS moves the output first and drops the GoXLR about a second later, and
+/// acting in between would take that move for the user's choice.
+fn settle_time(had_goxlr: bool, has_goxlr: bool) -> Duration {
+    if had_goxlr == has_goxlr {
+        SETTLE
+    } else {
+        GOXLR_SETTLE
+    }
+}
 
 pub fn run() {
     let screenshot = std::env::args().any(|arg| arg == SCREENSHOT_ARG);
@@ -138,13 +151,17 @@ fn watch(app: AppHandle) {
     std::thread::spawn(move || {
         let mut had_mic = split::mic_driver_loaded();
         let mut utility_started = false;
+        let mut had_goxlr = false;
         while receiver.recv().is_ok() {
             // An unplug shows in the window at once. What to do about it waits for the burst.
             let now = split::status();
             if now.goxlr.is_none() {
                 let _ = app.emit(OVERVIEW_CHANGED, devices::overview(&app, now));
             }
-            while receiver.recv_timeout(SETTLE).is_ok() {}
+            while receiver
+                .recv_timeout(settle_time(had_goxlr, split::goxlr_present()))
+                .is_ok()
+            {}
 
             let settings = app.state::<AppSettings>().get();
             let mut status = if settings.keep_devices {
@@ -196,7 +213,21 @@ fn watch(app: AppHandle) {
                 });
                 status = split::status();
             }
+            had_goxlr = status.goxlr.is_some();
             let _ = app.emit(OVERVIEW_CHANGED, devices::overview(&app, status));
         }
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_a_goxlr_that_came_or_went_gets_the_short_wait() {
+        assert_eq!(settle_time(false, true), GOXLR_SETTLE);
+        assert_eq!(settle_time(true, false), GOXLR_SETTLE);
+        assert_eq!(settle_time(true, true), SETTLE);
+        assert_eq!(settle_time(false, false), SETTLE);
+    }
 }
