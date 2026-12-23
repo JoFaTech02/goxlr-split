@@ -822,9 +822,13 @@ struct LevelsMessage: Codable {
 let meterInterval = 1.0 / 30
 /// How long a move of the Mac's output may take, from the app's notice until the apps have followed.
 let moveTime = 8.0
-/// From the start of the silence until the app may move the output, and until the silence ends.
+/// From the start of the silence until the app may move the output, and until the silence may end.
 let hushLead = 0.2
 let hushTime = 1.7
+/// How often to look again when the routes are not done by then, and when to give up:
+/// sound on the wrong fader beats an app that stays silent.
+let hushCheck = 0.3
+let hushLimit = 5.0
 
 struct RuleState: Codable, Equatable {
     let bundleId: String
@@ -912,10 +916,26 @@ final class Engine {
         DispatchQueue.main.asyncAfter(deadline: .now() + (hush == nil ? 0 : hushLead)) {
             emit(ReadyMessage(ready: move.to))
         }
-        let quiet = hush
-        DispatchQueue.main.asyncAfter(deadline: .now() + hushTime) { [weak self] in
-            quiet?.stop()
-            if self?.hush === quiet { self?.hush = nil }
+        guard let quiet = hush else { return }
+        endHush(quiet, after: hushTime, limit: .now() + hushLimit)
+    }
+
+    /// Ends the silence once the output has moved and a fresh look finds no route to change.
+    /// The silence is a device of its own, so ending it puts off a reconcile that is waiting:
+    /// that one runs here first, while the apps are still silent.
+    private func endHush(_ quiet: Hush, after delay: Double, limit: DispatchTime) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
+            guard let self, self.hush === quiet else { return }
+            let moved = self.move.map { defaultPlaybackTarget()?.uid == $0.to } ?? true
+            self.pending?.cancel()
+            let changed = self.reconcile()
+            guard self.hush === quiet else { return }
+            if !moved || changed, DispatchTime.now() < limit {
+                self.endHush(quiet, after: hushCheck, limit: limit)
+                return
+            }
+            quiet.stop()
+            self.hush = nil
         }
     }
 
@@ -949,10 +969,13 @@ final class Engine {
         if owesReady { reconcile() } else { reconcileSoon() }
     }
 
-    private func reconcile() {
+    /// Returns whether any route was made or dropped.
+    @discardableResult
+    private func reconcile() -> Bool {
         // Its routes went when it left. A reconcile is due once it has settled.
-        if presence.settling { return }
+        if presence.settling { return false }
         defer { sayReady() }
+        var changed = false
         let goxlr = goxlrUID()
         let processes = audioProcesses()
         errors.removeAll()
@@ -960,11 +983,12 @@ final class Engine {
         for (bundleID, route) in routes where !rules.contains(route.rule) || goxlr == nil {
             route.stop()
             routes[bundleID] = nil
+            changed = true
         }
         guard let goxlr else {
             rules.forEach { errors[$0.bundleId] = "The GoXLR is not connected." }
             report()
-            return
+            return changed
         }
 
         for rule in rules {
@@ -977,6 +1001,7 @@ final class Engine {
                 // The tap names its processes and its device, so it is rebuilt.
                 route.stop()
                 routes[rule.bundleId] = nil
+                changed = true
             }
             if wanted.isEmpty { continue }
             // An app sent to another device is left alone and plays there. It goes back
@@ -986,6 +1011,7 @@ final class Engine {
                 routes[rule.bundleId] = try Route(rule: rule, processes: wanted, source: source, goxlrUID: goxlr) { [weak self] in
                     self?.reconcileSoon()
                 }
+                changed = true
             } catch let error as RouteError {
                 errors[rule.bundleId] = error.message
             } catch {
@@ -993,6 +1019,7 @@ final class Engine {
             }
         }
         report()
+        return changed
     }
 
     private func report() {
