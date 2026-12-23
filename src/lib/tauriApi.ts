@@ -24,6 +24,7 @@ export const tauriApi: Api = {
   runShow: () => invoke<void>('run_show'),
   setAsleep: asleep => invoke<Overview>('set_asleep', { asleep }),
   setDesign: (theme, liveLevels) => invoke<Overview>('set_design', { theme, liveLevels }),
+  setOpenUtility: enabled => invoke<Overview>('set_open_utility', { enabled }),
   setShowIn: place => invoke<Overview>('set_show_in', { place }),
   setFriendsHear: (source, on) => invoke<Overview>('set_friends_hear', { source, on }),
   installMicDriver: () => invoke<Overview>('install_mic_driver'),

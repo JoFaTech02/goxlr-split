@@ -40,11 +40,6 @@ import { AppChip, DRAG_TYPE, GhostChip } from './AppChip'
 const MUTED_LOOK = 'opacity-45'
 const MIC_SOURCE = [MIC]
 
-/** The strips, left to right, the last time the Utility said which channels are on faders. While it
- *  is away (an unplug, or the Utility starting up again after one) the board keeps this layout,
- *  instead of jumping to every channel and back. Kept for as long as the window is open. */
-let lastLayout: string[] | null = null
-
 export function Board() {
   const mixer = useDeviceStore(s => s.overview?.mixer)
   const apps = useDeviceStore(s => s.overview?.apps)
@@ -61,7 +56,7 @@ export function Board() {
     () => [...(mixer ?? [])].sort((a, b) => (a.fader ?? 'Z').localeCompare(b.fader ?? 'Z')),
     [mixer],
   )
-  const utilityOn = (mixer ?? []).some(s => s.fader !== null)
+  const utilityOn = useDeviceStore(s => s.overview?.utilityOn ?? false)
 
   // Apps added by hand sit on System until they are moved, like any other app.
   const rows = useMemo(() => {
@@ -107,21 +102,13 @@ export function Board() {
 
   // The GoXLR has four faders and more channels than that; the rest are swapped in from the
   // Utility. A channel with no fader is only shown while an app is still routed to it, so
-  // nothing is ever hidden with sound going to it. With the Utility off, the last layout it
-  // gave is kept. Without one, nothing is known: show all.
-  const held = utilityOn ? null : lastLayout
+  // nothing is ever hidden with sound going to it. A closed Utility leaves the layout it last
+  // gave. Before there is one, nothing is known: show all.
   const strips = useMemo(() => {
+    const layoutKnown = ordered.some(c => c.fader !== null)
     const routedTo = (c: MixerChannel) => rows.some(r => r.channel === c.channel)
-    if (held) {
-      const rank = (c: MixerChannel) => (held.includes(c.channel) ? held.indexOf(c.channel) : held.length)
-      return ordered.filter(c => held.includes(c.channel) || routedTo(c)).sort((a, b) => rank(a) - rank(b))
-    }
-    return ordered.filter(c => !utilityOn || c.fader !== null || c.channel === SYSTEM || routedTo(c))
-  }, [ordered, utilityOn, rows, held])
-
-  useEffect(() => {
-    if (utilityOn) lastLayout = strips.map(c => c.channel)
-  }, [utilityOn, strips])
+    return ordered.filter(c => !layoutKnown || c.fader !== null || c.channel === SYSTEM || routedTo(c))
+  }, [ordered, rows])
   const outputs = useMemo(() => strips.filter(s => s.channel !== MIC_CHANNEL), [strips])
   const hiddenSome = strips.length < ordered.length
 

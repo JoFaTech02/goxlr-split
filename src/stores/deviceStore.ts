@@ -27,6 +27,7 @@ type DeviceStoreState = {
   installMicDriver: () => Promise<void>
   removeMicDriver: () => Promise<void>
   setShowIn: (place: Place) => Promise<void>
+  setOpenUtility: (enabled: boolean) => Promise<void>
   setAsleep: (asleep: boolean) => Promise<void>
 }
 
@@ -57,7 +58,8 @@ export const useDeviceStore = create<DeviceStoreState>()((set, get) => {
       }
     },
     setOverview: overview => set({ overview, loadError: null }),
-    setMixer: mixer => set(s => (s.overview ? { overview: { ...s.overview, mixer } } : s)),
+    // Only a running Utility sends these.
+    setMixer: mixer => set(s => (s.overview ? { overview: { ...s.overview, mixer, utilityOn: true } } : s)),
     createDevices: () => run(api.createDevices),
     removeDevices: () => run(api.removeDevices),
     setKeepDevices: keep => run(() => api.setKeepDevices(keep)),
@@ -71,6 +73,7 @@ export const useDeviceStore = create<DeviceStoreState>()((set, get) => {
     setFriendsHear: (source, on) => run(() => api.setFriendsHear(source, on)),
     installMicDriver: () => run(api.installMicDriver),
     removeMicDriver: () => run(api.removeMicDriver),
+    setOpenUtility: enabled => run(() => api.setOpenUtility(enabled)),
     setShowIn: place => run(() => api.setShowIn(place)),
     setAsleep: asleep => run(() => api.setAsleep(asleep)),
   }

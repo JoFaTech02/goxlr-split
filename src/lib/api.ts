@@ -15,6 +15,7 @@ export type Api = {
   setSuggestions: (enabled: boolean) => Promise<Overview>
   setShowQuietApps: (enabled: boolean) => Promise<Overview>
   setDesign: (theme: Theme, liveLevels: boolean) => Promise<Overview>
+  setOpenUtility: (enabled: boolean) => Promise<Overview>
   setShowIn: (place: Place) => Promise<Overview>
   /** Adds one of the Mac's channels to what friends on a call hear, or takes it out. */
   setFriendsHear: (source: string, on: boolean) => Promise<Overview>

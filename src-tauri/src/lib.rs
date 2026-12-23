@@ -52,6 +52,7 @@ pub fn run() {
             devices::set_show_quiet_apps,
             devices::run_show,
             devices::set_asleep,
+            devices::set_open_utility,
             devices::set_design,
             devices::set_friends_hear,
             devices::set_show_in,
@@ -127,6 +128,7 @@ fn watch(app: AppHandle) {
 
     std::thread::spawn(move || {
         let mut had_mic = split::mic_driver_loaded();
+        let mut utility_started = false;
         while receiver.recv().is_ok() {
             // An unplug shows in the window at once. What to do about it waits for the burst.
             let now = split::status();
@@ -145,6 +147,14 @@ fn watch(app: AppHandle) {
                 eprintln!("{e}");
                 split::status()
             });
+            // Once, the first time the GoXLR is there. Somebody who quits the Utility after
+            // that meant it.
+            if status.goxlr.is_some() && !utility_started {
+                utility_started = true;
+                if settings.open_utility {
+                    utility::start_in_background();
+                }
+            }
             // The driver's mic just appeared, after an install or an update: with the
             // defaults on it becomes the Mac's input, as the old Chat Mic was. Without the
             // GoXLR it carries nothing, so it waits for the next plug-in.

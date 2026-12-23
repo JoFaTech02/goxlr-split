@@ -7,6 +7,7 @@ use std::path::PathBuf;
 use serde::{Deserialize, Serialize};
 
 use crate::stand_in::Memory;
+use crate::utility::FaderPlace;
 
 const FILE_NAME: &str = "settings.json";
 
@@ -44,6 +45,10 @@ pub struct Settings {
     pub show_in: String,
     /// What the Mac's defaults go back to while the GoXLR is unplugged.
     pub mac_devices: Memory,
+    /// Start the GoXLR Utility along with this app, once the GoXLR is there.
+    pub open_utility: bool,
+    /// The faders as the Utility last had them, for the window to show while it is closed.
+    pub faders: Vec<FaderPlace>,
 }
 
 pub const PLACES: [&str; 3] = ["menu-bar", "dock", "both"];
@@ -63,6 +68,8 @@ impl Default for Settings {
             live_levels: true,
             show_in: "menu-bar".to_string(),
             mac_devices: Memory::default(),
+            open_utility: true,
+            faders: Vec::new(),
         }
     }
 }
@@ -154,6 +161,12 @@ mod tests {
                     standing_in: Some("usb-mic".into()),
                 },
             },
+            open_utility: false,
+            faders: vec![FaderPlace {
+                channel: "Music".into(),
+                fader: "B".into(),
+                name: Some("Spotify".into()),
+            }],
         };
         store.save(&changed).unwrap();
         assert_eq!(store.load(), changed);
@@ -168,6 +181,7 @@ mod tests {
         let loaded = store.load();
         assert!(!loaded.keep_devices);
         assert!(!loaded.use_defaults);
+        assert!(loaded.open_utility);
     }
 
     #[test]

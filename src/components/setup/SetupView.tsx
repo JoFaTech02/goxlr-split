@@ -15,6 +15,8 @@ import {
   LIVE_LEVELS_HINT,
   LOGIN,
   LOGIN_HINT,
+  OPEN_UTILITY,
+  OPEN_UTILITY_HINT,
   MIC_DRIVER,
   MIC_DRIVER_ADD,
   MIC_DRIVER_OFF_HINT,
@@ -312,6 +314,8 @@ function AppGroup() {
   const showIn = useDeviceStore(s => s.overview?.showIn ?? 'menu-bar')
   const busy = useDeviceStore(s => s.busy)
   const setStartAtLogin = useDeviceStore(s => s.setStartAtLogin)
+  const openUtility = useDeviceStore(s => s.overview?.openUtility ?? true)
+  const setOpenUtility = useDeviceStore(s => s.setOpenUtility)
   const setShowIn = useDeviceStore(s => s.setShowIn)
   const save = useSave()
 
@@ -319,6 +323,9 @@ function AppGroup() {
     <Group title={GROUP_APP}>
       <Row id="start-at-login" title={LOGIN} description={LOGIN_HINT}>
         <Switch id="start-at-login" checked={startAtLogin} disabled={busy} onChange={on => void save(() => setStartAtLogin(on))} />
+      </Row>
+      <Row id="open-utility" title={OPEN_UTILITY} description={OPEN_UTILITY_HINT}>
+        <Switch id="open-utility" checked={openUtility} disabled={busy} onChange={on => void save(() => setOpenUtility(on))} />
       </Row>
       <Row id="show-in" title={SHOW_IN} description={SHOW_IN_HINT}>
         <Segmented
@@ -365,7 +372,7 @@ function DesignGroup() {
 }
 
 function ShowGroup() {
-  const utilityOn = useDeviceStore(s => s.overview?.mixer.some(c => c.fader !== null) ?? false)
+  const utilityOn = useDeviceStore(s => s.overview?.utilityOn ?? false)
   // Its end would wake the desk.
   const asleep = useDeviceStore(s => s.overview?.asleep ?? false)
   const setStatus = useAppStore(s => s.setStatus)

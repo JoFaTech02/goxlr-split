@@ -6,11 +6,16 @@
 
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpStream, ToSocketAddrs};
+use std::process::{Command, Stdio};
 use std::time::Duration;
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+/// The mixer itself: faders, mutes and the routing table live there, not here.
+pub const APP_NAME: &str = "GoXLR Utility";
+/// The part of it that talks to the mixer. It runs with or without the Utility's window.
+const DAEMON: &str = "goxlr-daemon";
 const UTILITY_ADDRESS: &str = "localhost:14564";
 const REQUEST: &[u8] = b"GET /api/get-devices HTTP/1.0\r\nHost: localhost\r\n\r\n";
 const COMMAND_PATH: &str = "/api/command";
@@ -33,6 +38,63 @@ pub struct MixerChannel {
     pub muted: bool,
     /// 0 to 100.
     pub volume: u8,
+}
+
+/// Where a channel sits on the desk: what is worth remembering once the Utility is closed.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FaderPlace {
+    pub channel: String,
+    pub fader: String,
+    pub name: Option<String>,
+}
+
+pub fn fader_places(mixer: &[MixerChannel]) -> Vec<FaderPlace> {
+    mixer
+        .iter()
+        .filter_map(|c| {
+            Some(FaderPlace {
+                channel: c.channel.clone(),
+                fader: c.fader.clone()?,
+                name: c.fader_name.clone(),
+            })
+        })
+        .collect()
+}
+
+/// The channels as last known. Mutes and volumes are not guessed at: they may have moved since.
+pub fn remembered_channels(channels: &[&str], places: &[FaderPlace]) -> Vec<MixerChannel> {
+    channels
+        .iter()
+        .map(|&channel| {
+            let place = places.iter().find(|p| p.channel == channel);
+            MixerChannel {
+                channel: channel.to_string(),
+                fader: place.map(|p| p.fader.clone()),
+                fader_name: place.and_then(|p| p.name.clone()),
+                muted: false,
+                volume: 0,
+            }
+        })
+        .collect()
+}
+
+/// Starts the Utility behind whatever the user is doing. Does nothing when it already runs:
+/// asking it to open again can bring its window up.
+pub fn start_in_background() {
+    let running = Command::new("pgrep")
+        .args(["-x", DAEMON])
+        .stdout(Stdio::null())
+        .status()
+        .is_ok_and(|status| status.success());
+    if running {
+        return;
+    }
+    match Command::new("open").args(["-g", "-a", APP_NAME]).status() {
+        Ok(status) if status.success() => {}
+        Ok(status) => eprintln!("Could not start the {APP_NAME}: open gave {status}"),
+        Err(e) => eprintln!("Could not start the {APP_NAME}: {e}"),
+    }
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -346,6 +408,24 @@ mod tests {
         assert_eq!(channels[0].volume, 0);
         assert!(channels[1].muted);
         assert_eq!(channels[1].volume, 73);
+    }
+
+    #[test]
+    fn a_closed_utility_leaves_the_faders_where_they_were() {
+        let channels = ["Music", "Sample"];
+        let places = fader_places(&parse(BODY, &channels).unwrap());
+        assert_eq!(places.len(), 1);
+
+        let kept = remembered_channels(&channels, &places);
+        assert_eq!(kept[0].fader.as_deref(), Some("B"));
+        assert_eq!(kept[0].fader_name.as_deref(), Some("Spotify"));
+        assert_eq!(kept[1].fader, None);
+    }
+
+    #[test]
+    fn a_mute_is_not_remembered() {
+        let places = fader_places(&parse(BODY, &["Chat"]).unwrap());
+        assert!(!remembered_channels(&["Chat"], &places)[0].muted);
     }
 
     #[test]

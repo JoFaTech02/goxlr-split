@@ -91,6 +91,8 @@ export const defaultsNow = (output: string | null, input: string | null) =>
   `Now: sound on ${output ?? NONE}, mic from ${input ?? NONE}.`
 export const LOGIN = 'Start at login'
 export const LOGIN_HINT = 'Opens in the menu bar without a window.'
+export const OPEN_UTILITY = 'Start the GoXLR Utility too'
+export const OPEN_UTILITY_HINT = 'In the background, when GoXLR Split starts. It reads the faders.'
 export const SUGGEST = 'Suggest a fader for known apps'
 export const SUGGEST_HINT = 'From what an app is (music, chat, game) and whether it is using your mic. Only ever a suggestion.'
 export const QUIET = 'Show quiet apps'

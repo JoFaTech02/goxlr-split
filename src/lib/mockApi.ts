@@ -81,6 +81,7 @@ let overview: Overview = {
     defaultInput: 'Chat Mic (GoXLR)',
     defaultsAreOurs: true,
   },
+  utilityOn: state !== 'utility-closed',
   mixer: screenshotMode ? SHOWCASE_MIXER : [
     { channel: 'Mic', fader: 'A', faderName: 'Mic', muted: false, volume: 100 },
     { channel: 'System', fader: 'D', faderName: 'System', muted: false, volume: 58 },
@@ -109,8 +110,9 @@ let overview: Overview = {
   theme: screenshotMode?.theme ?? (params.get('theme') as Overview['theme'] | null) ?? 'light',
   liveLevels: true,
   showIn: 'menu-bar',
+  openUtility: true,
   asleep: false,
-  canSleep: true,
+  canSleep: state !== 'utility-closed',
 }
 
 if (state === 'missing') {
@@ -186,6 +188,10 @@ export const mockApi: Api = {
     overview = { ...overview, asleep }
     return result()
   },
+  setOpenUtility: enabled => {
+    overview.openUtility = enabled
+    return result()
+  },
   setShowIn: place => {
     overview = { ...overview, showIn: place }
     return result()
@@ -226,7 +232,7 @@ export const mockApi: Api = {
   },
   onMixerChanged: handler => {
     // A screenshot wants the faders to hold still.
-    if (screenshotMode) return () => {}
+    if (screenshotMode || !overview.utilityOn) return () => {}
     // Somebody riding the Discord fader.
     let t = 0
     const timer = window.setInterval(() => {

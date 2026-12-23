@@ -72,6 +72,8 @@ export type PickedApp = {
 
 export type Overview = {
   status: Status
+  /** The GoXLR Utility answers and sees the mixer. Without it `mixer` is the layout it last had. */
+  utilityOn: boolean
   mixer: MixerChannel[]
   /** What the Chat Mic carries besides the mic: what others on a call hear too. Empty when nothing, or unknown. */
   chatMicExtras: string[]
@@ -90,6 +92,8 @@ export type Overview = {
   theme: Theme
   liveLevels: boolean
   showIn: Place
+  /** Start the GoXLR Utility along with this app. */
+  openUtility: boolean
 }
 
 export type MicDriverState = 'missing' | 'outdated' | 'ready'
