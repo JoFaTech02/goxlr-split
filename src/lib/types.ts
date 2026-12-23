@@ -99,7 +99,7 @@ export type Overview = {
 }
 
 /** reconnecting: it had the mixer and is about to have it again, as after a plug-in. */
-export type UtilityState = 'ready' | 'starting' | 'reconnecting' | 'noMixer' | 'closed' | 'notInstalled'
+export type UtilityState = 'ready' | 'starting' | 'reconnecting' | 'noMixer' | 'startFailed' | 'closed' | 'notInstalled'
 
 export type MicDriverState = 'missing' | 'outdated' | 'ready'
 

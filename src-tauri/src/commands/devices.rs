@@ -386,7 +386,7 @@ pub async fn set_show_quiet_apps(
 /// The Open button on the mixer, when the Utility is closed.
 #[tauri::command]
 pub async fn start_utility(app: AppHandle) -> Result<Overview, AppError> {
-    utility::start_in_background()?;
+    utility::start_in_background();
     Ok(overview(&app, split::status()))
 }
 

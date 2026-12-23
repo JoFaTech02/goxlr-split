@@ -28,7 +28,7 @@ import {
 import type { AppRow, MixerChannel } from '../../lib/types'
 import { chipName, dimmed, dropHint, faderFill, hint, levelFill, meterTrack, muteBadge, strip, stripAction, stripName, stripSub, stripTarget } from '../../lib/ui'
 import { useAppStore } from '../../stores/appStore'
-import { useBoardProblem, useDeviceStore, useUtilityOn } from '../../stores/deviceStore'
+import { useBoardNotice, useDeviceStore, useUtilityOn } from '../../stores/deviceStore'
 import { Switch } from '../ui/Switch'
 import { AddAppDialog } from './AddAppDialog'
 import { AppChip, DRAG_TYPE, GhostChip } from './AppChip'
@@ -47,8 +47,8 @@ export function Board() {
   const pending = useAppStore(s => s.pendingApps)
   const removePendingApp = useAppStore(s => s.removePendingApp)
   const setStatus = useAppStore(s => s.setStatus)
-  const problem = useBoardProblem()
-  const clear = problem === null
+  const notice = useBoardNotice()
+  const clear = notice === null
 
   // Left to right as on the desk: faders by letter, then the channels without one.
   const ordered = useMemo(
@@ -144,7 +144,7 @@ export function Board() {
         {anyRouted ? BOARD_HINT : BOARD_FIRST_USE}
         {hiddenSome ? ` ${HIDDEN_CHANNELS_HINT}` : ''}
       </p>
-      <BoardNotice problem={problem} />
+      <BoardNotice kind={notice} />
       <AddAppDialog outputs={outputs} />
     </div>
   )

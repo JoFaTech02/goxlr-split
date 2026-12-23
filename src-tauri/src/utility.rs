@@ -97,6 +97,8 @@ pub enum UtilityState {
     Reconnecting,
     /// It runs, but has not found the mixer in good time.
     NoMixer,
+    /// This app started it, and it is not there.
+    StartFailed,
     Closed,
     NotInstalled,
 }
@@ -161,6 +163,8 @@ impl Watch {
             Seen::NotRunning if self.asked && self.coming_up_since.is_some_and(in_time) => {
                 UtilityState::Starting
             }
+            // Until it is tried again: falling back to closed would hide that it failed.
+            Seen::NotRunning if self.asked => UtilityState::StartFailed,
             Seen::NotRunning => {
                 *self = Self::new();
                 UtilityState::Closed
@@ -169,6 +173,13 @@ impl Watch {
                 *self = Self::new();
                 UtilityState::NotInstalled
             }
+        }
+    }
+
+    /// The start this app asked for is over, with nothing running. No need to wait out the time.
+    fn start_ended(&mut self) {
+        if self.asked {
+            self.coming_up_since = None;
         }
     }
 
@@ -234,10 +245,10 @@ pub fn expect_start() {
 
 /// Starts the Utility without its window, the way its own login item does: the daemon alone, which
 /// brings its menu bar icon. Opening the app would always bring the window up too.
-pub fn start_in_background() -> Result<(), UtilityError> {
+pub fn start_in_background() {
     expect_start();
     if is_running() {
-        return Ok(());
+        return;
     }
     let started = installed_app().and_then(|app| {
         Command::new(app.join("Contents/MacOS").join(DAEMON))
@@ -250,14 +261,14 @@ pub fn start_in_background() -> Result<(), UtilityError> {
             .ok()
     });
     let Some(mut daemon) = started else {
-        *watch() = Watch::new();
-        return Err(UtilityError::WouldNotStart);
+        watch().start_ended();
+        return;
     };
     // Collected when it quits. Left alone it would go on looking like it runs.
     std::thread::spawn(move || {
         let _ = daemon.wait();
+        watch().start_ended();
     });
-    Ok(())
 }
 
 /// Its download page, in the browser.
@@ -274,8 +285,6 @@ pub fn open_download_page() -> Result<(), UtilityError> {
 pub enum UtilityError {
     #[error("The GoXLR Utility is not answering. Open it and try again.")]
     NotRunning,
-    #[error("Could not start the GoXLR Utility. Open it from the Applications folder.")]
-    WouldNotStart,
     #[error("Could not open the download page in the browser.")]
     NoBrowser,
     #[error("The GoXLR Utility said no: {0}")]
@@ -608,12 +617,34 @@ mod tests {
     }
 
     #[test]
-    fn a_start_that_came_to_nothing_ends_as_closed() {
+    fn a_start_that_came_to_nothing_says_so() {
         let start = Instant::now();
         let mut watch = Watch::new();
         watch.ask(start);
         let late = start + START_TIMEOUT;
-        assert_eq!(watch.judge(Seen::NotRunning, late), UtilityState::Closed);
+        assert_eq!(
+            watch.judge(Seen::NotRunning, late),
+            UtilityState::StartFailed
+        );
+        // And goes on saying so, until the next try.
+        assert_eq!(
+            watch.judge(Seen::NotRunning, late),
+            UtilityState::StartFailed
+        );
+        watch.ask(late);
+        assert_eq!(watch.judge(Seen::NotRunning, late), UtilityState::Starting);
+    }
+
+    #[test]
+    fn a_utility_that_quits_while_starting_has_failed_at_once() {
+        let now = Instant::now();
+        let mut watch = Watch::new();
+        watch.ask(now);
+        watch.start_ended();
+        assert_eq!(
+            watch.judge(Seen::NotRunning, now),
+            UtilityState::StartFailed
+        );
     }
 
     #[test]

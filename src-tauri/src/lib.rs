@@ -161,9 +161,7 @@ fn watch(app: AppHandle) {
             if status.goxlr.is_some() && !utility_started {
                 utility_started = true;
                 if settings.open_utility {
-                    if let Err(e) = utility::start_in_background() {
-                        eprintln!("{e}");
-                    }
+                    utility::start_in_background();
                 }
             }
             // The driver's mic just appeared, after an install or an update: with the

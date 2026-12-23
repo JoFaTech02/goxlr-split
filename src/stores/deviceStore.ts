@@ -1,3 +1,4 @@
+import { useEffect, useState } from 'react'
 import { create } from 'zustand'
 import { api, errorMessage } from '../lib/api'
 import type { DeviceState, MixerChannel, Overview, Place, Theme, UtilityState } from '../lib/types'
@@ -90,13 +91,33 @@ export const useConnected = () => useDeviceStore(s => s.overview?.status.goxlr !
 /** What keeps the mixer from being used or trusted, the worst first. */
 export type BoardProblem = 'unplugged' | 'engineStopped' | Exclude<UtilityState, 'ready' | 'reconnecting'>
 
-export const useBoardProblem = () =>
+/** Long enough to read that it worked, before the mixer comes back. */
+const OPENED_MS = 1600
+
+const useProblem = () =>
   useDeviceStore((s): BoardProblem | null => {
     if (!s.overview?.status.goxlr) return 'unplugged'
     if (s.overview.engineStopped) return 'engineStopped'
     const { utility } = s.overview
     return utility === 'ready' || utility === 'reconnecting' ? null : utility
   })
+
+/** The problem, or for a moment after the Utility came up, that it did. */
+export const useBoardNotice = (): BoardProblem | 'opened' | null => {
+  const problem = useProblem()
+  const [last, setLast] = useState(problem)
+  const [opened, setOpened] = useState(false)
+  if (problem !== last) {
+    setLast(problem)
+    setOpened(problem === null && last !== 'unplugged' && last !== 'engineStopped')
+  }
+  useEffect(() => {
+    if (!opened) return
+    const timer = window.setTimeout(() => setOpened(false), OPENED_MS)
+    return () => window.clearTimeout(timer)
+  }, [opened])
+  return problem ?? (opened ? 'opened' : null)
+}
 
 /** 'create' when any device is missing, 'repair' when some only need fixing, null when there is nothing to do. */
 export const useFixAction = () =>
