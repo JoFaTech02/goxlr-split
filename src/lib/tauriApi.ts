@@ -25,6 +25,7 @@ export const tauriApi: Api = {
   setAsleep: asleep => invoke<Overview>('set_asleep', { asleep }),
   setDesign: (theme, liveLevels) => invoke<Overview>('set_design', { theme, liveLevels }),
   startUtility: () => invoke<Overview>('start_utility'),
+  restartUtility: () => invoke<Overview>('restart_utility'),
   downloadUtility: () => invoke<void>('download_utility'),
   restartEngine: () => invoke<Overview>('restart_engine'),
   quit: () => invoke<void>('quit'),

@@ -65,7 +65,23 @@ const SHOWCASE_LEVELS: Record<string, number> = {
 const SHOWCASE_MIC = 0.3
 
 /** `?state=closed` and so on show the mixer as it is when the GoXLR Utility is not there. */
-const UTILITY_STATES: UtilityState[] = ['starting', 'reconnecting', 'noMixer', 'startFailed', 'closed', 'notInstalled']
+const UTILITY_STATES: UtilityState[] = [
+  'starting',
+  'reconnecting',
+  'noMixer',
+  'notResponding',
+  'startFailed',
+  'closed',
+  'notInstalled',
+]
+
+const openUtility = () => {
+  overview = { ...overview, utility: 'starting' }
+  window.setTimeout(() => {
+    overview = { ...overview, utility: 'ready', canSleep: true }
+  }, 2000)
+  return result()
+}
 
 let overview: Overview = {
   status: {
@@ -192,13 +208,8 @@ export const mockApi: Api = {
     overview = { ...overview, asleep }
     return result()
   },
-  startUtility: () => {
-    overview = { ...overview, utility: 'starting' }
-    window.setTimeout(() => {
-      overview = { ...overview, utility: 'ready', canSleep: true }
-    }, 2000)
-    return result()
-  },
+  startUtility: openUtility,
+  restartUtility: openUtility,
   downloadUtility: async () => {},
   restartEngine: () => {
     overview = { ...overview, engineStopped: false }
