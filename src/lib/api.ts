@@ -15,6 +15,13 @@ export type Api = {
   setSuggestions: (enabled: boolean) => Promise<Overview>
   setShowQuietApps: (enabled: boolean) => Promise<Overview>
   setDesign: (theme: Theme, liveLevels: boolean) => Promise<Overview>
+  /** Starts the GoXLR Utility without bringing its window up. */
+  startUtility: () => Promise<Overview>
+  /** Opens its download page in the browser. */
+  downloadUtility: () => Promise<void>
+  restartEngine: () => Promise<Overview>
+  quit: () => Promise<void>
+  setOpenUtility: (enabled: boolean) => Promise<Overview>
   setShowIn: (place: Place) => Promise<Overview>
   /** Adds one of the Mac's channels to what friends on a call hear, or takes it out. */
   setFriendsHear: (source: string, on: boolean) => Promise<Overview>

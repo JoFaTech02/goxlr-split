@@ -10,6 +10,7 @@ use tauri::{
 use crate::commands::devices::{self, AppSettings, OVERVIEW_CHANGED};
 use crate::router::Router;
 use crate::split::Status;
+use crate::utility::APP_NAME as UTILITY_APP;
 use crate::{show, sleep, split};
 
 pub const MAIN_WINDOW: &str = "main";
@@ -28,8 +29,6 @@ const TEXT_RUN_SHOW: &str = "Run the Fader Show";
 const TEXT_SLEEP: &str = "Sleep Mode";
 const TEXT_QUIT: &str = "Quit";
 const TEXT_NOT_FOUND: &str = "GoXLR not found";
-/// The mixer itself: faders, mutes and the routing table live there, not here.
-const UTILITY_APP: &str = "GoXLR Utility";
 
 /// The colour behind the transparent title bar. It must match the page's top bar.
 const LIGHT_BACKGROUND: (u8, u8, u8) = (245, 245, 247);

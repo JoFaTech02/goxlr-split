@@ -10,6 +10,8 @@
 //                                      after --no-icon come without their icon: the caller has it.
 //   goxlr-route info <path to .app>    print that one app, as JSON, and exit
 //   goxlr-route run    read {"rules":[...]} and {"meters":true} lines on stdin,
+//                      and {"output":"<device uid>"} before the Mac's output moves there: answered
+//                      with {"ready":"<device uid>"} once the routes wait on that device.
 //                      write {"rules":[...]} state lines and {"levels":[...]} meter lines on stdout.
 //                      While an app reads Chat Mic (GoXLR), also feed it the GoXLR's Chat Mic.
 //
@@ -560,6 +562,51 @@ final class Route {
     }
 }
 
+/// Keeps apps silent wherever they play, until stopped. macOS mutes an app only while its tap
+/// is being read, so this reads it and throws the sound away. Routes still get the sound.
+final class Hush {
+    private var tap = AudioObjectID(kAudioObjectUnknown)
+    private var reader = AudioObjectID(kAudioObjectUnknown)
+    private var ioProc: AudioDeviceIOProcID?
+
+    init?(processes: [AudioObjectID]) {
+        let description = CATapDescription(stereoMixdownOfProcesses: processes)
+        description.name = "GoXLR Split: moving"
+        description.uuid = UUID()
+        description.isPrivate = true
+        description.muteBehavior = .mutedWhenTapped
+        guard AudioHardwareCreateProcessTap(description, &tap) == 0 else { return nil }
+        let readerDescription: [String: Any] = [
+            kAudioAggregateDeviceNameKey: "GoXLR Split move",
+            kAudioAggregateDeviceUIDKey: "\(ourPrefix)move::\(UUID().uuidString)",
+            kAudioAggregateDeviceIsPrivateKey: true,
+            kAudioAggregateDeviceTapListKey: [[kAudioSubTapUIDKey: description.uuid.uuidString]],
+        ]
+        guard AudioHardwareCreateAggregateDevice(readerDescription as CFDictionary, &reader) == 0,
+              AudioDeviceCreateIOProcIDWithBlock(&ioProc, reader, nil, { _, _, _, _, _ in }) == 0,
+              AudioDeviceStart(reader, ioProc) == 0 else {
+            stop()
+            return nil
+        }
+    }
+
+    func stop() {
+        if reader != kAudioObjectUnknown {
+            if let ioProc {
+                AudioDeviceStop(reader, ioProc)
+                AudioDeviceDestroyIOProcID(reader, ioProc)
+            }
+            AudioHardwareDestroyAggregateDevice(reader)
+            reader = AudioObjectID(kAudioObjectUnknown)
+        }
+        if tap != kAudioObjectUnknown {
+            AudioHardwareDestroyProcessTap(tap)
+            tap = AudioObjectID(kAudioObjectUnknown)
+        }
+        ioProc = nil
+    }
+}
+
 // MARK: - The Chat Mic for apps that read only channels 1-2
 
 /// The Chat Mic aggregate wraps the whole GoXLR and only marks channels 3-4 as its pair; Discord and
@@ -754,6 +801,12 @@ struct Message: Codable {
     let rules: [Rule]?
     /// True while the window is open. Levels are only measured out loud when someone is looking.
     let meters: Bool?
+    /// The device the Mac's output is about to move to.
+    let output: String?
+}
+
+struct ReadyMessage: Codable {
+    let ready: String
 }
 
 struct Level: Codable {
@@ -767,6 +820,11 @@ struct LevelsMessage: Codable {
 }
 
 let meterInterval = 1.0 / 30
+/// How long a move of the Mac's output may take, from the app's notice until the apps have followed.
+let moveTime = 8.0
+/// From the start of the silence until the app may move the output, and until the silence ends.
+let hushLead = 0.2
+let hushTime = 1.7
 
 struct RuleState: Codable, Equatable {
     let bundleId: String
@@ -791,6 +849,12 @@ final class Engine {
     /// each report by asking which apps use sound, which starts a process: an unchanged state
     /// is not sent again, or the two would keep each other busy.
     private var reported: [RuleState]?
+    /// Where the Mac's output is about to go, and where it was when the app said so.
+    private var move: (to: String, from: String?)?
+    private var moveOver: DispatchWorkItem?
+    /// Set until the app has been told that the routes are ready for the move.
+    private var owesReady = false
+    private var hush: Hush?
 
     init(presence: GoXLRPresence) {
         self.presence = presence
@@ -823,7 +887,49 @@ final class Engine {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.5, execute: work)
     }
 
+    /// Apps start on the new output within a tenth of a second, too fast to catch afterwards. So
+    /// their routes are made on it first, and the apps are silent while the routes take over.
+    func prepare(output uid: String) {
+        move = (to: uid, from: defaultPlaybackTarget()?.uid)
+        owesReady = true
+        moveOver?.cancel()
+        let work = DispatchWorkItem { [weak self] in
+            self?.move = nil
+            self?.reconcileSoon()
+        }
+        moveOver = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + moveTime, execute: work)
+        // While the GoXLR settles this does nothing, and the reconcile after that answers.
+        reconcile()
+    }
+
+    private func sayReady() {
+        guard owesReady, let move else { return }
+        owesReady = false
+        let moving = routes.values.filter { $0.source.uid == move.to }.flatMap(\.processes)
+        hush?.stop()
+        hush = moving.isEmpty ? nil : Hush(processes: moving)
+        DispatchQueue.main.asyncAfter(deadline: .now() + (hush == nil ? 0 : hushLead)) {
+            emit(ReadyMessage(ready: move.to))
+        }
+        let quiet = hush
+        DispatchQueue.main.asyncAfter(deadline: .now() + hushTime) { [weak self] in
+            quiet?.stop()
+            if self?.hush === quiet { self?.hush = nil }
+        }
+    }
+
+    /// The device to catch an app on. An app with no output yet follows the Mac's.
+    private func source(of processes: [AudioObjectID]) -> PlaybackTarget? {
+        let current = playbackTarget(of: processes)
+        if let move, current == nil || current?.uid == move.from,
+           let coming = deviceID(forUID: move.to).flatMap(playbackTarget(on:)) { return coming }
+        return current ?? defaultPlaybackTarget()
+    }
+
     func stopAll() {
+        hush?.stop()
+        hush = nil
         routes.values.forEach { $0.stop() }
         routes.removeAll()
     }
@@ -831,12 +937,17 @@ final class Engine {
     /// The GoXLR went away: its routes go at once, not after the burst settles.
     func goxlrGone() {
         pending?.cancel()
+        move = nil
+        owesReady = false
+        hush?.stop()
+        hush = nil
         reconcile()
     }
 
     private func reconcile() {
         // Its routes went when it left. A reconcile is due once it has settled.
         if presence.settling { return }
+        defer { sayReady() }
         let goxlr = goxlrUID()
         let processes = audioProcesses()
         errors.removeAll()
@@ -854,8 +965,7 @@ final class Engine {
         for rule in rules {
             let appPIDs = pids(ofApp: rule.bundleId)
             let wanted = processes.filter { belongs($0, to: rule.bundleId, appPIDs: appPIDs) }.map(\.object).sorted()
-            // An app with no output yet follows the Mac's.
-            let source = playbackTarget(of: wanted) ?? defaultPlaybackTarget()
+            let source = source(of: wanted)
             if let route = routes[rule.bundleId] {
                 if route.processes == wanted, route.source == source { continue }
                 // A helper process came or went, or the app moved to another output.
@@ -943,6 +1053,7 @@ func run() -> Never {
             DispatchQueue.main.async {
                 if let rules = message.rules { engine.set(rules: rules) }
                 if let meters = message.meters { engine.set(meters: meters) }
+                if let output = message.output { engine.prepare(output: output) }
             }
         }
         // stdin closed: the app that started us is gone.

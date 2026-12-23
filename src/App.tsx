@@ -1,13 +1,11 @@
-import { CircleAlert } from 'lucide-react'
 import { useEffect } from 'react'
 import { Header } from './components/layout/Header'
+import { LoadFailed } from './components/layout/LoadFailed'
 import { Toast } from './components/layout/Toast'
 import { Board } from './components/mixer/Board'
 import { SetupView } from './components/setup/SetupView'
 import { api } from './lib/api'
 import { MIC, hear, silence } from './lib/meters'
-import { RETRY } from './lib/text'
-import { btnSecondary, panel } from './lib/ui'
 import { useAppStore } from './stores/appStore'
 import { useDeviceStore } from './stores/deviceStore'
 
@@ -70,17 +68,7 @@ function Content() {
   const load = useDeviceStore(s => s.load)
   const view = useAppStore(s => s.view)
 
-  if (loadError) {
-    return (
-      <div className={`${panel} flex items-start gap-3 p-4`}>
-        <CircleAlert className="mt-2 size-4 shrink-0 text-danger" strokeWidth={1.75} />
-        <p className="min-w-0 flex-1 py-1.5 text-body wrap-anywhere select-text">{loadError}</p>
-        <button type="button" className={btnSecondary} onClick={() => void load()}>
-          {RETRY}
-        </button>
-      </div>
-    )
-  }
+  if (loadError) return <LoadFailed onRetry={() => void load()} />
   if (!loaded) return null
   // Both views fill the same frame and only fade in, so a switch never moves the window's edges.
   return (

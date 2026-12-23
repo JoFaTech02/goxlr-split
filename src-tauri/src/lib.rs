@@ -52,6 +52,11 @@ pub fn run() {
             devices::set_show_quiet_apps,
             devices::run_show,
             devices::set_asleep,
+            devices::set_open_utility,
+            devices::start_utility,
+            devices::download_utility,
+            devices::restart_engine,
+            devices::quit,
             devices::set_design,
             devices::set_friends_hear,
             devices::set_show_in,
@@ -73,6 +78,11 @@ pub fn run() {
             if screenshot {
                 tray::show_for_screenshot(app.handle());
                 return Ok(());
+            }
+            // Said before the window opens, so it never calls the Utility closed for the moment
+            // until `watch` starts it.
+            if app.state::<AppSettings>().get().open_utility {
+                utility::expect_start();
             }
             tray::create(app.handle())?;
             tray::apply_presence(app.handle());
@@ -127,6 +137,7 @@ fn watch(app: AppHandle) {
 
     std::thread::spawn(move || {
         let mut had_mic = split::mic_driver_loaded();
+        let mut utility_started = false;
         while receiver.recv().is_ok() {
             // An unplug shows in the window at once. What to do about it waits for the burst.
             let now = split::status();
@@ -145,6 +156,14 @@ fn watch(app: AppHandle) {
                 eprintln!("{e}");
                 split::status()
             });
+            // Once, the first time the GoXLR is there. Somebody who quits the Utility after
+            // that meant it.
+            if status.goxlr.is_some() && !utility_started {
+                utility_started = true;
+                if settings.open_utility {
+                    utility::start_in_background();
+                }
+            }
             // The driver's mic just appeared, after an install or an update: with the
             // defaults on it becomes the Mac's input, as the old Chat Mic was. Without the
             // GoXLR it carries nothing, so it waits for the next plug-in.
@@ -160,14 +179,22 @@ fn watch(app: AppHandle) {
                 }
             }
             had_mic = has_mic;
-            if settings.use_defaults {
-                devices::update_mac_devices(&app, stand_in::follow_goxlr);
-                status = split::status();
-            }
             // The engine follows device changes itself; this only makes sure it is
             // running when there are routes, and restarts it if it ever died.
+            // Before the output moves back, which waits for it.
             if let Err(e) = devices::sync_routes(&app) {
                 eprintln!("{e}");
+            }
+            if settings.use_defaults {
+                devices::update_mac_devices(&app, |memory| {
+                    stand_in::follow_goxlr(memory, |output| {
+                        // The window need not wait for the sound.
+                        let _ =
+                            app.emit(OVERVIEW_CHANGED, devices::overview(&app, split::status()));
+                        app.state::<Router>().prepare_output(output);
+                    });
+                });
+                status = split::status();
             }
             let _ = app.emit(OVERVIEW_CHANGED, devices::overview(&app, status));
         }

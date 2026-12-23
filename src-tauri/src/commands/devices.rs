@@ -1,4 +1,4 @@
-use std::sync::Mutex;
+use std::sync::{Mutex, PoisonError};
 
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager, State};
@@ -16,7 +16,7 @@ use crate::split::{self, SplitError, Status, DEFAULT_OUTPUT_LABEL, SPECS};
 use crate::stand_in::{self, Memory};
 use crate::suggest;
 use crate::tray;
-use crate::utility::{self, MixerChannel, UtilityError};
+use crate::utility::{self, Desk, MixerChannel, UtilityError, UtilityState};
 
 pub const OVERVIEW_CHANGED: &str = "overview-changed";
 pub const LEVELS: &str = "levels";
@@ -35,12 +35,12 @@ impl AppSettings {
 
     /// Saves first, so what is in memory never runs ahead of what is on disk.
     pub fn update(&self, change: impl FnOnce(&mut Settings)) -> Result<(), AppError> {
-        let mut settings = self.get();
+        // Held through the save, so two changes at once cannot undo each other.
+        let mut current = self.current.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut settings = current.clone();
         change(&mut settings);
         self.store.save(&settings)?;
-        if let Ok(mut current) = self.current.lock() {
-            *current = settings;
-        }
+        *current = settings;
         Ok(())
     }
 }
@@ -73,6 +73,10 @@ pub struct Overview {
     pub status: Status,
     /// The five outputs as the mixer has them: fader, name, mute, volume.
     /// Plain channel names when the GoXLR Utility is not running.
+    /// Unless it is ready, `mixer` is the layout the Utility last had.
+    pub utility: UtilityState,
+    /// Apps are routed, and what routes them has died.
+    pub engine_stopped: bool,
     pub mixer: Vec<MixerChannel>,
     /// What the Chat Mic carries besides the mic: what others on a call hear too.
     /// Empty when nothing is, or when the GoXLR Utility is not running to ask.
@@ -92,6 +96,8 @@ pub struct Overview {
     pub theme: String,
     pub live_levels: bool,
     pub show_in: String,
+    /// Start the GoXLR Utility along with this app.
+    pub open_utility: bool,
 }
 
 /// `known` is what the engine found: running apps that use sound, and the routed
@@ -153,21 +159,25 @@ fn output_labels() -> Vec<&'static str> {
         .collect()
 }
 
-pub fn mixer() -> Vec<MixerChannel> {
+fn mixer_labels() -> Vec<&'static str> {
     let mut labels = vec![MIC_CHANNEL];
     labels.extend(output_labels());
-    utility::mixer_channels(&labels).unwrap_or_else(|| {
-        labels
-            .iter()
-            .map(|label| MixerChannel {
-                channel: label.to_string(),
-                fader: None,
-                fader_name: None,
-                muted: false,
-                volume: 0,
-            })
-            .collect()
-    })
+    labels
+}
+
+/// Keeps the fader layout for the next time the Utility is closed. Not the Sleep profile's: the
+/// Utility can be set to load that one as it quits, and it is not how the desk is used.
+fn remember_faders(settings: &AppSettings, mixer: &[MixerChannel], desk: &Desk) {
+    if sleep::is_asleep() || desk.profile == sleep::SLEEP_PROFILE {
+        return;
+    }
+    let faders = utility::fader_places(mixer);
+    if faders.is_empty() || settings.get().faders == faders {
+        return;
+    }
+    if let Err(e) = settings.update(|s| s.faders = faders) {
+        eprintln!("{e}");
+    }
 }
 
 /// Builds what the window shows, and brings the menu bar menu in line with it.
@@ -183,10 +193,19 @@ pub fn overview(app: &AppHandle, status: Status) -> Overview {
     // uses sound, and that is also when it may get a suggestion.
     let wanted = routed;
 
+    // The mixer before the desk: a Utility on its way out goes from the user's profile to Sleep,
+    // so a desk that is still on the user's profile vouches for the mixer read before it.
+    let labels = mixer_labels();
+    let (live, utility) = utility::look(&labels, status.goxlr.is_some());
     let desk = utility::desk().ok();
+    if let (Some(mixer), Some(desk)) = (&live, &desk) {
+        remember_faders(&app.state::<AppSettings>(), mixer, desk);
+    }
     let overview = Overview {
         status,
-        mixer: mixer(),
+        utility,
+        engine_stopped: router.has_died(),
+        mixer: live.unwrap_or_else(|| utility::remembered_channels(&labels, &settings.faders)),
         chat_mic_extras: desk
             .as_ref()
             .map(|desk| desk.chat_mic_extras())
@@ -210,6 +229,7 @@ pub fn overview(app: &AppHandle, status: Status) -> Overview {
         theme: settings.theme.clone(),
         live_levels: settings.live_levels,
         show_in: settings.show_in.clone(),
+        open_utility: settings.open_utility,
     };
     tray::refresh(app, &overview.status);
     overview
@@ -301,7 +321,7 @@ pub async fn set_keep_devices(
 }
 
 /// Lets `change` work on what is remembered about the Mac's own devices, and saves the result.
-pub fn update_mac_devices(app: &AppHandle, change: fn(&mut Memory)) {
+pub fn update_mac_devices(app: &AppHandle, change: impl FnOnce(&mut Memory)) {
     let settings = app.state::<AppSettings>();
     let before = settings.get().mac_devices;
     let mut memory = before.clone();
@@ -360,6 +380,39 @@ pub async fn set_show_quiet_apps(
     enabled: bool,
 ) -> Result<Overview, AppError> {
     settings.update(|s| s.show_quiet_apps = enabled)?;
+    Ok(overview(&app, split::status()))
+}
+
+/// The Open button on the mixer, when the Utility is closed.
+#[tauri::command]
+pub async fn start_utility(app: AppHandle) -> Result<Overview, AppError> {
+    utility::start_in_background();
+    Ok(overview(&app, split::status()))
+}
+
+#[tauri::command]
+pub async fn download_utility() -> Result<(), AppError> {
+    Ok(utility::open_download_page()?)
+}
+
+#[tauri::command]
+pub async fn restart_engine(app: AppHandle) -> Result<Overview, AppError> {
+    sync_routes(&app)?;
+    Ok(overview(&app, split::status()))
+}
+
+#[tauri::command]
+pub fn quit(app: AppHandle) {
+    app.exit(0);
+}
+
+#[tauri::command]
+pub async fn set_open_utility(
+    app: AppHandle,
+    settings: State<'_, AppSettings>,
+    enabled: bool,
+) -> Result<Overview, AppError> {
+    settings.update(|s| s.open_utility = enabled)?;
     Ok(overview(&app, split::status()))
 }
 

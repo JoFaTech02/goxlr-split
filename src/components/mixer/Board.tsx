@@ -1,4 +1,4 @@
-import { ChevronDown, ChevronRight, Mic, TriangleAlert, Unplug, VolumeX } from 'lucide-react'
+import { ChevronDown, ChevronRight, Mic, TriangleAlert, VolumeX } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { errorMessage } from '../../lib/api'
 import { MIC, drive } from '../../lib/meters'
@@ -11,8 +11,6 @@ import {
   MIC_CHANNEL,
   FRIENDS_HEAR,
   FRIEND_SOURCES,
-  GOXLR_NOT_FOUND,
-  GOXLR_UNPLUGGED_HINT,
   MIC_HEARD,
   shortDevice,
   MIC_NONE,
@@ -21,7 +19,6 @@ import {
   NO_FADER,
   QUIET_TITLE,
   SYSTEM,
-  UTILITY_OFF,
   faderLabel,
   quietApps,
   statusRouted,
@@ -29,21 +26,17 @@ import {
   volumeText,
 } from '../../lib/text'
 import type { AppRow, MixerChannel } from '../../lib/types'
-import { chipName, dimmed, panel, dropHint, faderFill, hint, levelFill, meterTrack, muteBadge, strip, stripAction, stripName, stripSub, stripTarget } from '../../lib/ui'
+import { chipName, dimmed, dropHint, faderFill, hint, levelFill, meterTrack, muteBadge, strip, stripAction, stripName, stripSub, stripTarget } from '../../lib/ui'
 import { useAppStore } from '../../stores/appStore'
-import { useConnected, useDeviceStore } from '../../stores/deviceStore'
+import { useBoardNotice, useDeviceStore, useUtilityOn } from '../../stores/deviceStore'
 import { Switch } from '../ui/Switch'
 import { AddAppDialog } from './AddAppDialog'
 import { AppChip, DRAG_TYPE, GhostChip } from './AppChip'
+import { BoardNotice } from './BoardNotice'
 
 /** A muted channel steps back: its name and its apps fade, the mute badge does not. */
 const MUTED_LOOK = 'opacity-45'
 const MIC_SOURCE = [MIC]
-
-/** The strips, left to right, the last time the Utility said which channels are on faders. While it
- *  is away (an unplug, or the Utility starting up again after one) the board keeps this layout,
- *  instead of jumping to every channel and back. Kept for as long as the window is open. */
-let lastLayout: string[] | null = null
 
 export function Board() {
   const mixer = useDeviceStore(s => s.overview?.mixer)
@@ -54,14 +47,15 @@ export function Board() {
   const pending = useAppStore(s => s.pendingApps)
   const removePendingApp = useAppStore(s => s.removePendingApp)
   const setStatus = useAppStore(s => s.setStatus)
-  const connected = useConnected()
+  const notice = useBoardNotice()
+  const clear = notice === null
 
   // Left to right as on the desk: faders by letter, then the channels without one.
   const ordered = useMemo(
     () => [...(mixer ?? [])].sort((a, b) => (a.fader ?? 'Z').localeCompare(b.fader ?? 'Z')),
     [mixer],
   )
-  const utilityOn = (mixer ?? []).some(s => s.fader !== null)
+  const utilityOn = useUtilityOn()
 
   // Apps added by hand sit on System until they are moved, like any other app.
   const rows = useMemo(() => {
@@ -107,33 +101,26 @@ export function Board() {
 
   // The GoXLR has four faders and more channels than that; the rest are swapped in from the
   // Utility. A channel with no fader is only shown while an app is still routed to it, so
-  // nothing is ever hidden with sound going to it. With the Utility off, the last layout it
-  // gave is kept. Without one, nothing is known: show all.
-  const held = utilityOn ? null : lastLayout
+  // nothing is ever hidden with sound going to it. A closed Utility leaves the layout it last
+  // gave. Before there is one, nothing is known: show all.
   const strips = useMemo(() => {
+    const layoutKnown = ordered.some(c => c.fader !== null)
     const routedTo = (c: MixerChannel) => rows.some(r => r.channel === c.channel)
-    if (held) {
-      const rank = (c: MixerChannel) => (held.includes(c.channel) ? held.indexOf(c.channel) : held.length)
-      return ordered.filter(c => held.includes(c.channel) || routedTo(c)).sort((a, b) => rank(a) - rank(b))
-    }
-    return ordered.filter(c => !utilityOn || c.fader !== null || c.channel === SYSTEM || routedTo(c))
-  }, [ordered, utilityOn, rows, held])
-
-  useEffect(() => {
-    if (utilityOn) lastLayout = strips.map(c => c.channel)
-  }, [utilityOn, strips])
+    return ordered.filter(c => !layoutKnown || c.fader !== null || c.channel === SYSTEM || routedTo(c))
+  }, [ordered, rows])
   const outputs = useMemo(() => strips.filter(s => s.channel !== MIC_CHANNEL), [strips])
   const hiddenSome = strips.length < ordered.length
 
   const anyRouted = rows.some(r => r.channel !== SYSTEM)
-  const locked = !connected || busy
+  const locked = !clear || busy
 
   return (
     <div className="relative flex h-full min-h-0 flex-col gap-3">
       <ul
-        aria-hidden={!connected}
+        aria-hidden={!clear}
+        inert={!clear}
         // Comes back slower than it goes, so reconnecting reads as the desk opening up again.
-        className={`grid min-h-0 flex-1 gap-2 transition-[opacity,filter] ease-out ${connected ? 'duration-500' : `${dimmed} pointer-events-none blur-sm duration-300`}`}
+        className={`grid min-h-0 flex-1 gap-2 transition-[opacity,filter] ease-out ${clear ? 'duration-500' : `${dimmed} pointer-events-none blur-sm duration-300`}`}
         style={{ gridTemplateColumns: `repeat(${Math.max(strips.length, 1)}, minmax(0, 1fr))` }}
       >
         {strips.map(channel =>
@@ -153,32 +140,12 @@ export function Board() {
           ),
         )}
       </ul>
-      <p aria-hidden={!connected} className={`${hint} px-1 transition-opacity duration-300 ${connected ? '' : 'opacity-0'}`}>
-        {!utilityOn ? UTILITY_OFF : anyRouted ? BOARD_HINT : BOARD_FIRST_USE}
+      <p aria-hidden={!clear} className={`${hint} px-1 transition-opacity duration-300 ${clear ? '' : 'opacity-0'}`}>
+        {anyRouted ? BOARD_HINT : BOARD_FIRST_USE}
         {hiddenSome ? ` ${HIDDEN_CHANNELS_HINT}` : ''}
       </p>
-      <Unplugged shown={!connected} />
+      <BoardNotice kind={notice} />
       <AddAppDialog outputs={outputs} />
-    </div>
-  )
-}
-
-/** Over the dimmed board while the GoXLR is gone, so it cannot be mistaken for a quiet desk. */
-/** Always there, so it can fade out as well as in. */
-function Unplugged({ shown }: { shown: boolean }) {
-  return (
-    <div
-      role="status"
-      aria-hidden={!shown}
-      className={`pointer-events-none absolute inset-0 flex items-center justify-center p-6 transition-opacity ease-out ${shown ? 'opacity-100 delay-100 duration-300' : 'opacity-0 duration-200'}`}
-    >
-      <div
-        className={`${panel} flex max-w-sm flex-col items-center gap-2 px-6 py-5 text-center transition-transform ease-out ${shown ? 'translate-y-0 scale-100 delay-100 duration-300' : 'translate-y-1 scale-[0.98] duration-200'}`}
-      >
-        <Unplug className="size-7 text-warning" strokeWidth={1.5} />
-        <p className="text-title font-semibold text-ink">{GOXLR_NOT_FOUND}</p>
-        <p className="text-body text-ink-muted">{GOXLR_UNPLUGGED_HINT}</p>
-      </div>
     </div>
   )
 }

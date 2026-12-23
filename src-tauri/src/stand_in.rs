@@ -18,6 +18,8 @@ pub struct Side {
     /// The device filling in until the GoXLR is back. If the default is another one by
     /// then, the user picked it, and it stays.
     pub standing_in: Option<String>,
+    /// Whether the default was one of GoXLR Split's devices when the GoXLR was last here.
+    pub on_goxlr: bool,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -65,14 +67,19 @@ fn step(
 ) -> Option<DeviceId> {
     let current = snapshots.iter().find(|s| Some(s.id) == default);
     if split::find_goxlr(snapshots).is_none() {
-        if current.is_some_and(|s| !split::needs_goxlr(s)) {
+        // macOS moves off a dead device by itself, but goes back the moment it returns, before
+        // the routes are ready. A device this app picked stays until the app moves it.
+        let macos_moved = side.on_goxlr && side.standing_in.is_none();
+        if current.is_some_and(|s| !split::needs_goxlr(s)) && !macos_moved {
             return None;
         }
         let device = pick(direction, side.before.as_deref(), snapshots)?;
+        side.on_goxlr = false;
         side.standing_in = Some(device.uid.clone());
         return Some(device.id);
     }
 
+    side.on_goxlr = current.is_some_and(split::needs_goxlr);
     let standing_in = side.standing_in.as_deref()?;
     match current {
         Some(s) if s.uid != standing_in => {
@@ -86,20 +93,27 @@ fn step(
             // Not made yet: keep the note, and try again on the next change.
             let ours = split::default_for(direction, snapshots)?;
             side.standing_in = None;
+            side.on_goxlr = true;
             Some(ours.id)
         }
     }
 }
 
 /// Moves the Mac's defaults off GoXLR Split's devices while the GoXLR is gone, and back when
-/// it returns.
-pub fn follow_goxlr(memory: &mut Memory) {
+/// it returns. `before_return` gets the output's UID right before the sound goes back to it.
+pub fn follow_goxlr(memory: &mut Memory, before_return: impl Fn(&str)) {
     let snapshots = coreaudio::snapshots();
     for direction in DIRECTIONS {
         let side = memory.side_mut(direction);
         let was = side.clone();
         let default = coreaudio::default_device(direction);
         if let Some(id) = step(direction, side, default, &snapshots) {
+            let device = snapshots.iter().find(|s| s.id == id);
+            if let Some(device) = device.filter(|s| split::needs_goxlr(s)) {
+                if matches!(direction, Direction::Output) {
+                    before_return(&device.uid);
+                }
+            }
             if let Err(status) = coreaudio::set_default_device(direction, id) {
                 eprintln!("Could not change the Mac's default device (CoreAudio error {status})");
                 *side = was;
@@ -182,6 +196,7 @@ mod tests {
         let mut side = Side {
             before: Some("usb-mic".into()),
             standing_in: None,
+            ..Side::default()
         };
         assert_eq!(input(&mut side, 2, &others()), Some(4));
         assert_eq!(side.standing_in.as_deref(), Some("usb-mic"));
@@ -209,8 +224,28 @@ mod tests {
         let mut side = Side {
             before: Some("left-at-work".into()),
             standing_in: None,
+            ..Side::default()
         };
         assert_eq!(input(&mut side, 2, &others()), Some(5));
+    }
+
+    #[test]
+    fn a_default_macos_moved_off_the_goxlr_is_picked_again_so_it_does_not_jump_back() {
+        let mut side = Side::default();
+        assert_eq!(input(&mut side, 2, &connected()), None);
+        assert_eq!(input(&mut side, 4, &others()), Some(5));
+        assert_eq!(side.standing_in.as_deref(), Some("built-in"));
+        assert_eq!(input(&mut side, 5, &others()), None);
+        assert_eq!(input(&mut side, 5, &connected()), Some(2));
+    }
+
+    #[test]
+    fn a_device_picked_before_the_unplug_stays() {
+        let mut side = Side::default();
+        assert_eq!(input(&mut side, 2, &connected()), None);
+        assert_eq!(input(&mut side, 4, &connected()), None);
+        assert_eq!(input(&mut side, 4, &others()), None);
+        assert_eq!(input(&mut side, 4, &connected()), None);
     }
 
     #[test]
@@ -225,6 +260,7 @@ mod tests {
         let mut side = Side {
             before: None,
             standing_in: Some("built-in".into()),
+            ..Side::default()
         };
         assert_eq!(input(&mut side, 4, &connected()), None);
         assert_eq!(side.before.as_deref(), Some("usb-mic"));
@@ -242,6 +278,7 @@ mod tests {
         let mut side = Side {
             before: None,
             standing_in: Some("built-in".into()),
+            ..Side::default()
         };
         let mut snapshots = connected();
         snapshots.retain(|s| s.uid != split::CHAT_MIC_DRIVER_UID);
