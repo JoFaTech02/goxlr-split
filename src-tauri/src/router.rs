@@ -9,7 +9,7 @@ use std::io::{BufRead, BufReader, Read, Write};
 use std::path::PathBuf;
 use std::process::{Child, ChildStdin, Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
@@ -23,6 +23,9 @@ const ENGINE_NAME: &str = "goxlr-route";
 /// A scan normally answers in a fraction of a second. Right after the audio server restarts,
 /// CoreAudio can hang the scan for good, and every window update would wait behind it.
 const SCAN_TIMEOUT: Duration = Duration::from_secs(5);
+
+/// The engine waits 1.5 seconds for a GoXLR that was just plugged in, then makes the routes.
+const READY_TIMEOUT: Duration = Duration::from_secs(5);
 
 /// An app as the engine reports it: one that uses sound, or one asked about by ID or path.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -80,17 +83,25 @@ struct MetersMessage {
     meters: bool,
 }
 
-/// A line from the engine is one or the other.
+#[derive(Serialize)]
+struct OutputMessage<'a> {
+    output: &'a str,
+}
+
+/// A line from the engine is one of these.
 #[derive(Deserialize)]
 #[serde(untagged)]
 enum EngineMessage {
     State { rules: Vec<RuleState> },
     Levels { levels: Vec<Level> },
+    Ready { ready: String },
 }
 
 pub enum Report {
     State(Vec<RuleState>),
     Levels(Vec<Level>),
+    /// The routes wait on this device, so the Mac's output can move to it.
+    Ready(String),
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -175,6 +186,7 @@ pub fn parse_report(line: &str) -> Option<Report> {
     match serde_json::from_str::<EngineMessage>(line).ok()? {
         EngineMessage::State { rules } => Some(Report::State(rules)),
         EngineMessage::Levels { levels } => Some(Report::Levels(levels)),
+        EngineMessage::Ready { ready } => Some(Report::Ready(ready)),
     }
 }
 
@@ -189,6 +201,8 @@ pub struct Router {
     /// Whether the last sync wanted an engine, to tell one that died from one not needed.
     needed: AtomicBool,
     states: Arc<Mutex<Vec<RuleState>>>,
+    /// The device the engine last said it was ready for.
+    ready: Arc<(Mutex<Option<String>>, Condvar)>,
     /// Whether anyone is looking. Remembered so an engine started later is told too.
     meters: Mutex<bool>,
     /// App icons by bundle ID. An icon is drawn once, not on every look at the running apps.
@@ -212,6 +226,7 @@ impl Router {
             engine: Mutex::new(None),
             needed: AtomicBool::new(false),
             states: Arc::new(Mutex::new(Vec::new())),
+            ready: Arc::default(),
             meters: Mutex::new(false),
             icons: Mutex::new(HashMap::new()),
         }
@@ -234,6 +249,28 @@ impl Router {
         line.push('\n');
         stdin.write_all(line.as_bytes())?;
         stdin.flush()
+    }
+
+    /// Call before the Mac's output moves to `uid`. Returns when the routes wait there, so no app
+    /// is heard on the wrong fader first. Returns at once without an engine, and gives up on one
+    /// that does not answer: sound on the wrong fader beats sound that never comes back.
+    pub fn prepare_output(&self, uid: &str) {
+        let (ready, answered) = &*self.ready;
+        if let Ok(mut ready) = ready.lock() {
+            *ready = None;
+        }
+        let sent = self.engine.lock().is_ok_and(|mut engine| {
+            engine.as_mut().is_some_and(|running| {
+                Self::send(&mut running.stdin, &OutputMessage { output: uid }).is_ok()
+            })
+        });
+        if !sent {
+            return;
+        }
+        if let Ok(ready) = ready.lock() {
+            let _ = answered
+                .wait_timeout_while(ready, READY_TIMEOUT, |ready| ready.as_deref() != Some(uid));
+        }
     }
 
     pub fn states(&self) -> Vec<RuleState> {
@@ -354,6 +391,7 @@ impl Router {
         };
 
         let states = Arc::clone(&self.states);
+        let ready = Arc::clone(&self.ready);
         std::thread::spawn(move || {
             for line in BufReader::new(stdout).lines().map_while(Result::ok) {
                 match parse_report(&line) {
@@ -364,6 +402,12 @@ impl Router {
                         on_report(None);
                     }
                     Some(Report::Levels(levels)) => on_report(Some(levels)),
+                    Some(Report::Ready(uid)) => {
+                        if let Ok(mut device) = ready.0.lock() {
+                            *device = Some(uid);
+                        }
+                        ready.1.notify_all();
+                    }
                     None => {}
                 }
             }
@@ -416,6 +460,21 @@ mod tests {
             name: bundle_id.into(),
             channel: channel.into(),
         }
+    }
+
+    #[test]
+    fn a_ready_line_names_the_device() {
+        assert!(matches!(
+            parse_report(r#"{"ready":"goxlr-fix::Aggregate::System"}"#),
+            Some(Report::Ready(uid)) if uid == "goxlr-fix::Aggregate::System"
+        ));
+    }
+
+    #[test]
+    fn a_move_without_an_engine_waits_for_nothing() {
+        let started = Instant::now();
+        Router::at("/not/an/engine".into()).prepare_output("goxlr-fix::Aggregate::System");
+        assert!(started.elapsed() < READY_TIMEOUT / 2);
     }
 
     #[test]
