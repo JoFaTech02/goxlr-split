@@ -83,8 +83,9 @@ function useShowProblem(inSteps: boolean) {
   useEffect(() => {
     if (problem === last.current) return
     last.current = problem
-    // The steps ask for the GoXLR themselves, and a Utility that is starting is soon there.
-    if (problem !== null && problem !== 'starting' && !inSteps) setView('mixer')
+    // The steps ask for the GoXLR themselves, and a Utility on its way up is soon there.
+    const comingUp = problem === 'starting' || problem === 'restarting'
+    if (problem !== null && !comingUp && !inSteps) setView('mixer')
   }, [problem, inSteps, setView])
 }
 
