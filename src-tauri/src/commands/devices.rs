@@ -1,4 +1,5 @@
 use std::sync::{Mutex, PoisonError};
+use std::time::Instant;
 
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager, State};
@@ -197,7 +198,14 @@ pub fn overview(app: &AppHandle, status: Status) -> Overview {
     // so a desk that is still on the user's profile vouches for the mixer read before it.
     let labels = mixer_labels();
     let (live, utility) = utility::look(&labels, status.goxlr.is_some());
+    let looked = Instant::now();
     let desk = utility::desk().ok();
+    if desk
+        .as_ref()
+        .is_some_and(|desk| sleep::notice(desk, looked))
+    {
+        tray::sync_sleep(app);
+    }
     if let (Some(mixer), Some(desk)) = (&live, &desk) {
         remember_faders(&app.state::<AppSettings>(), mixer, desk);
     }
