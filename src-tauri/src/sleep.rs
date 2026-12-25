@@ -1,13 +1,14 @@
 //! Puts the desk to sleep by loading the user's own Sleep profile, the way the Utility switches
 //! profiles: faders and lights change in one go and the GoXLR moves its own motors. Waking loads
-//! the profile that was active, as it is saved. Sleep itself is never saved into it.
+//! the profile that was active, which is saved right before, so the desk comes back as it was left.
+//! Sleep itself is never saved into it.
 //!
 //! The Utility remembers Sleep as the profile to start with, so a desk that is plugged in again
 //! goes straight to it. What Wake goes back to is kept in the settings, as the desk can sleep for
 //! longer than this app runs.
 
 use std::sync::{Mutex, OnceLock};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
 
@@ -16,6 +17,10 @@ use crate::utility::{self, Connection, Desk, UtilityError};
 
 /// The Utility profile loaded for sleep: lights off, faders at 0. TC-Helicon ships one by this name.
 pub const SLEEP_PROFILE: &str = "Sleep";
+
+/// The GoXLR and the Utility can take a while to answer after the Mac has slept.
+const WAKE_TRIES: u32 = 20;
+const WAKE_RETRY: Duration = Duration::from_millis(500);
 
 /// What Wake goes back to.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -29,6 +34,8 @@ struct Asleep {
     before: Before,
     /// When the Sleep profile was in place. None while it is still being loaded.
     since: Option<Instant>,
+    /// It sleeps because the Mac does, and wakes with it. Not so when the user put it to sleep.
+    with_mac: bool,
 }
 
 impl Asleep {
@@ -55,6 +62,7 @@ pub fn start(before: Option<Before>, keep: impl Fn(Option<Before>) + Send + Sync
         *asleep = before.map(|before| Asleep {
             before,
             since: Some(Instant::now()),
+            with_mac: false,
         });
     }
     let _ = KEEP.set(Box::new(keep));
@@ -91,13 +99,51 @@ pub fn can_sleep(desk: &Desk) -> bool {
 }
 
 pub fn sleep() -> Result<(), UtilityError> {
+    fall_asleep(false)
+}
+
+/// For when the Mac goes to sleep. A desk that already sleeps is left as it is.
+pub fn sleep_with_mac() -> Result<(), UtilityError> {
+    fall_asleep(true)
+}
+
+/// Wakes a desk that slept because the Mac did. Can block for ten seconds.
+pub fn wake_with_mac() -> Result<(), UtilityError> {
+    let mut result = Ok(());
+    for _ in 0..WAKE_TRIES {
+        let with_mac = ASLEEP
+            .lock()
+            .is_ok_and(|asleep| asleep.as_ref().is_some_and(|asleep| asleep.with_mac));
+        if !with_mac {
+            return Ok(());
+        }
+        result = wake();
+        if result.is_ok() {
+            break;
+        }
+        std::thread::sleep(WAKE_RETRY);
+    }
+    result
+}
+
+fn fall_asleep(with_mac: bool) -> Result<(), UtilityError> {
     // The show puts everything back at its end, which would wake the desk.
     if show::is_running() {
         return Err(UtilityError::ShowRunning);
     }
+    let looked = Instant::now();
     let desk = utility::desk()?;
     if !can_sleep(&desk) {
         return Err(UtilityError::NoSleepProfile);
+    }
+    notice(&desk, looked);
+    if is_asleep() {
+        return Ok(());
+    }
+    let mut connection = Connection::open(&desk.serial)?;
+    // Waking loads the profile from disk, so what is not in it yet would be lost.
+    if desk.profile != SLEEP_PROFILE {
+        connection.save_profile()?;
     }
     {
         let mut asleep = ASLEEP.lock().map_err(|_| UtilityError::NotRunning)?;
@@ -114,13 +160,14 @@ pub fn sleep() -> Result<(), UtilityError> {
                     profile: desk.profile.clone(),
                 },
                 since: None,
+                with_mac,
             }),
         );
     }
     // A whole profile, as the Utility loads one. Faders set one by one, in steps or apart from
     // the lights, all felt rougher on the desk than this. While asleep, the Sleep profile's
     // routing and mic settings apply too.
-    let loaded = Connection::open(&desk.serial).and_then(|mut c| c.load_profile(SLEEP_PROFILE));
+    let loaded = connection.load_profile(SLEEP_PROFILE);
     // Also after a failure: the next look then tells whether the desk sleeps or not.
     if let Ok(mut asleep) = ASLEEP.lock() {
         if let Some(asleep) = asleep.as_mut() {
@@ -145,8 +192,7 @@ pub fn wake() -> Result<(), UtilityError> {
         Some(asleep) => asleep.before.clone(),
         None => return Ok(()),
     };
-    // The profile as saved, as if picked in the Utility: colours, faders and knobs all come
-    // from it.
+    // As if picked in the Utility: colours, faders and knobs all come from the saved profile.
     Connection::open(&before.serial)?.load_profile(&before.profile)?;
     if let Ok(mut asleep) = ASLEEP.lock() {
         change(&mut asleep, None);
@@ -156,8 +202,6 @@ pub fn wake() -> Result<(), UtilityError> {
 
 #[cfg(test)]
 mod tests {
-    use std::time::Duration;
-
     use super::*;
 
     fn desk_with(profiles: &[&str]) -> Desk {
@@ -191,6 +235,7 @@ mod tests {
         let asleep = Asleep {
             before: before(),
             since: Some(start),
+            with_mac: false,
         };
         assert!(asleep.was_woken(&on_profile("JoFaTech"), later));
         assert!(!asleep.was_woken(&on_profile("Sleep"), later));
@@ -202,6 +247,7 @@ mod tests {
         let mut asleep = Asleep {
             before: before(),
             since: None,
+            with_mac: false,
         };
         assert!(!asleep.was_woken(&on_profile("JoFaTech"), start));
         asleep.since = Some(start + Duration::from_secs(1));

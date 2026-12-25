@@ -99,6 +99,7 @@ pub struct Overview {
     pub show_in: String,
     /// Start the GoXLR Utility along with this app.
     pub open_utility: bool,
+    pub sleep_with_mac: bool,
 }
 
 /// `known` is what the engine found: running apps that use sound, and the routed
@@ -238,6 +239,7 @@ pub fn overview(app: &AppHandle, status: Status) -> Overview {
         live_levels: settings.live_levels,
         show_in: settings.show_in.clone(),
         open_utility: settings.open_utility,
+        sleep_with_mac: settings.sleep_with_mac,
     };
     tray::refresh(app, &overview.status);
     overview
@@ -419,6 +421,16 @@ pub async fn restart_engine(app: AppHandle) -> Result<Overview, AppError> {
 #[tauri::command]
 pub fn quit(app: AppHandle) {
     app.exit(0);
+}
+
+#[tauri::command]
+pub async fn set_sleep_with_mac(
+    app: AppHandle,
+    settings: State<'_, AppSettings>,
+    enabled: bool,
+) -> Result<Overview, AppError> {
+    settings.update(|s| s.sleep_with_mac = enabled)?;
+    Ok(overview(&app, split::status()))
 }
 
 #[tauri::command]

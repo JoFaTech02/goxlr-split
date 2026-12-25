@@ -17,6 +17,8 @@ import {
   LOGIN_HINT,
   OPEN_UTILITY,
   OPEN_UTILITY_HINT,
+  SLEEP_WITH_MAC,
+  SLEEP_WITH_MAC_HINT,
   MIC_DRIVER,
   MIC_DRIVER_ADD,
   MIC_DRIVER_OFF_HINT,
@@ -332,6 +334,8 @@ function AppGroup() {
   const setStartAtLogin = useDeviceStore(s => s.setStartAtLogin)
   const openUtility = useDeviceStore(s => s.overview?.openUtility ?? true)
   const setOpenUtility = useDeviceStore(s => s.setOpenUtility)
+  const sleepWithMac = useDeviceStore(s => s.overview?.sleepWithMac ?? false)
+  const setSleepWithMac = useDeviceStore(s => s.setSleepWithMac)
   const setShowIn = useDeviceStore(s => s.setShowIn)
   const save = useSave()
 
@@ -342,6 +346,9 @@ function AppGroup() {
       </Row>
       <Row id="open-utility" title={OPEN_UTILITY} description={OPEN_UTILITY_HINT}>
         <Switch id="open-utility" checked={openUtility} disabled={busy} onChange={on => void save(() => setOpenUtility(on))} />
+      </Row>
+      <Row id="sleep-with-mac" title={SLEEP_WITH_MAC} description={SLEEP_WITH_MAC_HINT}>
+        <Switch id="sleep-with-mac" checked={sleepWithMac} disabled={busy} onChange={on => void save(() => setSleepWithMac(on))} />
       </Row>
       <Row id="show-in" title={SHOW_IN} description={SHOW_IN_HINT}>
         <Segmented
