@@ -493,6 +493,8 @@ pub struct Desk {
     pub chat_mic: Vec<(String, bool)>,
     /// Every profile saved in the Utility, by name.
     pub profiles: Vec<String>,
+    /// All the Utility says about the desk, to tell whether anything at all has changed.
+    pub everything: Value,
 }
 
 pub const MUTED_TO_ALL: &str = "MutedToAll";
@@ -707,6 +709,7 @@ pub fn parse_desk(body: &str) -> Option<Desk> {
         faders,
         chat_mic,
         profiles,
+        everything: mixer.clone(),
     })
 }
 
