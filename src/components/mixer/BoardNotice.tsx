@@ -70,7 +70,7 @@ const NOTICES: Record<NoticeKind, Notice> = {
   },
   asleep: {
     icon: Moon,
-    iconLook: 'text-ink-muted',
+    iconLook: 'breathe text-ink-muted',
     title: ASLEEP,
     text: ASLEEP_HINT,
     action: { label: WAKE, run: () => useDeviceStore.getState().setAsleep(false) },

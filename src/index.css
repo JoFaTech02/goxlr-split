@@ -179,6 +179,25 @@
   }
 }
 
+/* Like the sleep light of an old MacBook. Still for those who asked for less motion: the rule
+   below only shortens an animation, and a short loop flickers. */
+@media (prefers-reduced-motion: no-preference) {
+  .breathe {
+    animation: breathe 4.5s ease-in-out infinite;
+  }
+
+  /* The card stays in the page after waking, and must not go on unseen. */
+  [inert] .breathe {
+    animation: none;
+  }
+}
+
+@keyframes breathe {
+  50% {
+    opacity: 0.3;
+  }
+}
+
 @keyframes view-in {
   from {
     opacity: 0;
