@@ -398,6 +398,13 @@ pub async fn start_utility(app: AppHandle) -> Result<Overview, AppError> {
     Ok(overview(&app, split::status()))
 }
 
+/// The Restart button on the mixer, when the Utility runs but is of no use.
+#[tauri::command]
+pub async fn restart_utility(app: AppHandle) -> Result<Overview, AppError> {
+    utility::restart_in_background();
+    Ok(overview(&app, split::status()))
+}
+
 #[tauri::command]
 pub async fn download_utility() -> Result<(), AppError> {
     Ok(utility::open_download_page()?)

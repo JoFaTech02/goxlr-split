@@ -68,6 +68,7 @@ pub fn run() {
             devices::set_asleep,
             devices::set_open_utility,
             devices::start_utility,
+            devices::restart_utility,
             devices::download_utility,
             devices::restart_engine,
             devices::quit,

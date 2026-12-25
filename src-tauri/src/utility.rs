@@ -9,6 +9,7 @@ use std::net::{TcpStream, ToSocketAddrs};
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
@@ -21,10 +22,23 @@ pub const APP_NAME: &str = "GoXLR Utility";
 const DAEMON: &str = "goxlr-daemon";
 const BUNDLE_ID: &str = "com.github.goxlr-on-linux.goxlr-utility";
 const DOWNLOAD_PAGE: &str = "https://github.com/GoXLR-on-Linux/goxlr-utility/releases/latest";
-/// How long it gets to come up and find the mixer before the window says something is wrong.
-const START_TIMEOUT: Duration = Duration::from_secs(15);
+/// How long a fresh one gets to come up and find the mixer before the window says something is
+/// wrong. On a busy Mac it took 36 s, most of it spent looking for its audio devices.
+const START_TIMEOUT: Duration = Duration::from_secs(60);
+/// The same for one that was already running, as after a plug-in.
+const FIND_TIMEOUT: Duration = Duration::from_secs(15);
+/// How long it may go without answering before the window says so.
+const SILENT_TIMEOUT: Duration = Duration::from_secs(15);
+/// And before it is restarted without being asked. Well past what a busy Mac makes it wait.
+const FROZEN_TIMEOUT: Duration = Duration::from_secs(45);
+/// Silent looks further apart than this are not one silence. The window looks every 5 s.
+const SILENCE_GAP: Duration = Duration::from_secs(15);
+/// How long it gets to quit by itself in a restart.
+const QUIT_TIMEOUT: Duration = Duration::from_secs(3);
+const QUIT_POLL: Duration = Duration::from_millis(100);
 const UTILITY_ADDRESS: &str = "localhost:14564";
 const REQUEST: &[u8] = b"GET /api/get-devices HTTP/1.0\r\nHost: localhost\r\n\r\n";
+const STOP_REQUEST: &str = "POST /api/command HTTP/1.0\r\nHost: localhost\r\nContent-Type: application/json\r\nContent-Length: 23\r\n\r\n{\"Daemon\":\"StopDaemon\"}";
 const COMMAND_PATH: &str = "/api/command";
 const COMMAND_OK: &str = "\"Ok\"";
 const TIMEOUT: Duration = Duration::from_millis(400);
@@ -93,10 +107,16 @@ pub enum UtilityState {
     /// It answers and sees the mixer.
     Ready,
     Starting,
+    /// The same, after this app closed it.
+    Restarting,
     /// It had the mixer and is about to have it again, as after a plug-in. Nothing to tell.
     Reconnecting,
-    /// It runs, but has not found the mixer in good time.
+    /// It answers, but has not found the mixer in good time.
     NoMixer,
+    /// It runs, but has stopped answering. This app is about to restart it.
+    NotResponding,
+    /// The same after a restart. The next one is up to the user.
+    StillNotResponding,
     /// This app started it, and it is not there.
     StartFailed,
     Closed,
@@ -106,11 +126,23 @@ pub enum UtilityState {
 #[derive(Debug, Clone, Copy)]
 enum Seen {
     Mixer,
-    NoMixer,
+    /// It answers without a mixer. `age` is how long the process has been running.
+    NoMixer {
+        age: Duration,
+    },
     /// The process is there, but does not answer.
-    Silent,
+    Silent {
+        age: Duration,
+    },
     NotRunning,
     NotInstalled,
+}
+
+/// Looks in a row that got no answer. One alone can be a busy Mac.
+#[derive(Debug, Clone, Copy)]
+struct Silence {
+    since: Instant,
+    last: Instant,
 }
 
 /// What came before: one look cannot tell a Utility on its way up from one on its way out.
@@ -119,6 +151,11 @@ struct Watch {
     /// This app asked it to start, so for a while there may be no process to see yet.
     asked: bool,
     was_ready: bool,
+    silence: Option<Silence>,
+    /// The start asked for is the second half of a restart.
+    restarting: bool,
+    /// Restarted since it last had the mixer. Only the user does it a second time.
+    restarted: bool,
 }
 
 static WATCH: Mutex<Watch> = Mutex::new(Watch::new());
@@ -129,19 +166,47 @@ impl Watch {
             coming_up_since: None,
             asked: false,
             was_ready: false,
+            silence: None,
+            restarting: false,
+            restarted: false,
         }
     }
 
-    fn ask(&mut self, now: Instant) {
+    /// As new, but still knowing whether it has been restarted.
+    fn reset(&mut self) {
         *self = Self {
-            coming_up_since: Some(now),
-            asked: true,
-            was_ready: false,
+            restarted: self.restarted,
+            ..Self::new()
         };
     }
 
+    fn ask(&mut self, now: Instant) {
+        self.reset();
+        self.coming_up_since = Some(now);
+        self.asked = true;
+    }
+
+    fn ask_again(&mut self, now: Instant) {
+        self.ask(now);
+        self.restarting = true;
+        self.restarted = true;
+    }
+
     fn judge(&mut self, seen: Seen, now: Instant) -> UtilityState {
-        let in_time = |since: Instant| now.duration_since(since) < START_TIMEOUT;
+        let within = |since: Option<Instant>, limit: Duration| {
+            since.is_some_and(|since| now.duration_since(since) < limit)
+        };
+        let asked = self.asked && within(self.coming_up_since, START_TIMEOUT);
+        let coming_up = if self.restarting {
+            UtilityState::Restarting
+        } else {
+            UtilityState::Starting
+        };
+        let waiting = if self.was_ready {
+            UtilityState::Reconnecting
+        } else {
+            coming_up
+        };
         match seen {
             Seen::Mixer => {
                 *self = Self {
@@ -150,19 +215,26 @@ impl Watch {
                 };
                 UtilityState::Ready
             }
-            Seen::Silent if self.was_ready => UtilityState::Closed,
-            Seen::NoMixer | Seen::Silent => {
-                if !in_time(*self.coming_up_since.get_or_insert(now)) {
-                    UtilityState::NoMixer
-                } else if self.was_ready {
-                    UtilityState::Reconnecting
+            Seen::NoMixer { age } => {
+                self.silence = None;
+                let since = *self.coming_up_since.get_or_insert(now);
+                if asked || age < START_TIMEOUT || within(Some(since), FIND_TIMEOUT) {
+                    waiting
                 } else {
-                    UtilityState::Starting
+                    UtilityState::NoMixer
                 }
             }
-            Seen::NotRunning if self.asked && self.coming_up_since.is_some_and(in_time) => {
-                UtilityState::Starting
+            Seen::Silent { age } => {
+                let silent_for = self.silent_for(now);
+                if asked || age < START_TIMEOUT || silent_for < SILENT_TIMEOUT {
+                    waiting
+                } else if self.restarted {
+                    UtilityState::StillNotResponding
+                } else {
+                    UtilityState::NotResponding
+                }
             }
+            Seen::NotRunning if asked => coming_up,
             // Until it is tried again: falling back to closed would hide that it failed.
             Seen::NotRunning if self.asked => UtilityState::StartFailed,
             Seen::NotRunning => {
@@ -176,9 +248,29 @@ impl Watch {
         }
     }
 
-    /// The start this app asked for is over, with nothing running. No need to wait out the time.
-    fn start_ended(&mut self) {
-        if self.asked {
+    /// Looks far apart say nothing about the time between them, so the count starts over.
+    fn silent_for(&mut self, now: Instant) -> Duration {
+        let since = match self.silence {
+            Some(silence) if now.duration_since(silence.last) < SILENCE_GAP => silence.since,
+            _ => now,
+        };
+        self.silence = Some(Silence { since, last: now });
+        now.duration_since(since)
+    }
+
+    /// Whether it has been silent for so long that only a restart helps. Once: a Utility that
+    /// freezes again right away is not helped by going round and round.
+    fn wants_restart(&self, now: Instant) -> bool {
+        !self.restarted
+            && self
+                .silence
+                .is_some_and(|silence| now.duration_since(silence.since) >= FROZEN_TIMEOUT)
+    }
+
+    /// The start asked for at `start` is over, with nothing running. No need to wait out the
+    /// time. A later start is not touched: this may be the old one going away for it.
+    fn start_ended(&mut self, start: Instant) {
+        if self.asked && self.coming_up_since == Some(start) {
             self.coming_up_since = None;
         }
     }
@@ -187,6 +279,7 @@ impl Watch {
     fn unplugged(&mut self) -> UtilityState {
         self.coming_up_since = None;
         self.asked = false;
+        self.silence = None;
         UtilityState::Reconnecting
     }
 }
@@ -195,7 +288,7 @@ fn watch() -> MutexGuard<'static, Watch> {
     WATCH.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-/// The channels when the Utility has them, and how it is doing.
+/// The channels when the Utility has them, and how it is doing. Restarts one that has frozen.
 pub fn look(channels: &[&str], goxlr: bool) -> (Option<Vec<MixerChannel>>, UtilityState) {
     let body = fetch();
     let mixer = body.as_deref().and_then(|body| parse(body, channels));
@@ -204,24 +297,60 @@ pub fn look(channels: &[&str], goxlr: bool) -> (Option<Vec<MixerChannel>>, Utili
     }
     let seen = if mixer.is_some() {
         Seen::Mixer
-    } else if body.is_some() {
-        Seen::NoMixer
-    } else if is_running() {
-        Seen::Silent
+    } else if let Some(age) = running_for() {
+        if body.is_some() {
+            Seen::NoMixer { age }
+        } else {
+            Seen::Silent { age }
+        }
     } else if installed_app().is_some() {
         Seen::NotRunning
     } else {
         Seen::NotInstalled
     };
-    (mixer, watch().judge(seen, Instant::now()))
+    let now = Instant::now();
+    let (state, frozen) = {
+        let mut watch = watch();
+        let state = watch.judge(seen, now);
+        let frozen = state == UtilityState::NotResponding && watch.wants_restart(now);
+        (state, frozen)
+    };
+    if frozen {
+        restart_in_background();
+        return (mixer, UtilityState::Restarting);
+    }
+    (mixer, state)
 }
 
-fn is_running() -> bool {
-    Command::new("pgrep")
-        .args(["-x", DAEMON])
-        .stdout(Stdio::null())
-        .status()
-        .is_ok_and(|status| status.success())
+/// How long the Utility has been running, or None when it is not.
+fn running_for() -> Option<Duration> {
+    let found = Command::new("ps")
+        .args(["-axco", "etime=,command="])
+        .output()
+        .ok()?;
+    longest_running(&String::from_utf8_lossy(&found.stdout), DAEMON)
+}
+
+/// The age of the oldest process named `name`, from lines like "01:02:03 name".
+fn longest_running(processes: &str, name: &str) -> Option<Duration> {
+    processes
+        .lines()
+        .filter_map(|line| line.trim().split_once(char::is_whitespace))
+        .filter(|(_, command)| command.trim() == name)
+        .map(|(etime, _)| parse_etime(etime).unwrap_or_default())
+        .max()
+}
+
+/// `ps` writes it as [[days-]hours:]minutes:seconds.
+fn parse_etime(etime: &str) -> Option<Duration> {
+    let (days, clock) = match etime.split_once('-') {
+        Some((days, clock)) => (days.parse::<u64>().ok()?, clock),
+        None => (0, etime),
+    };
+    let seconds = clock.split(':').try_fold(0, |total, part| {
+        part.parse::<u64>().ok().map(|part| total * 60 + part)
+    })?;
+    Some(Duration::from_secs(days * 24 * 60 * 60 + seconds))
 }
 
 /// The Utility's app: where its installer puts it, or the copy Spotlight knows when somebody moved it.
@@ -246,10 +375,18 @@ pub fn expect_start() {
 /// Starts the Utility without its window, the way its own login item does: the daemon alone, which
 /// brings its menu bar icon. Opening the app would always bring the window up too.
 pub fn start_in_background() {
-    expect_start();
-    if is_running() {
+    start(Watch::ask);
+}
+
+/// `ask` is what the start counts as: a first one or a restart.
+fn start(ask: fn(&mut Watch, Instant)) {
+    if running_for().is_some() {
+        // Nothing is coming up, so a silent one must not get the time of a fresh start.
+        watch().reset();
         return;
     }
+    let asked = Instant::now();
+    ask(&mut watch(), asked);
     let started = installed_app().and_then(|app| {
         Command::new(app.join("Contents/MacOS").join(DAEMON))
             .stdin(Stdio::null())
@@ -261,14 +398,48 @@ pub fn start_in_background() {
             .ok()
     });
     let Some(mut daemon) = started else {
-        watch().start_ended();
+        watch().start_ended(asked);
         return;
     };
     // Collected when it quits. Left alone it would go on looking like it runs.
     std::thread::spawn(move || {
         let _ = daemon.wait();
-        watch().start_ended();
+        watch().start_ended(asked);
     });
+}
+
+/// Closes the Utility and starts it again. Returns at once: the closing can take seconds.
+pub fn restart_in_background() {
+    static RESTARTING: AtomicBool = AtomicBool::new(false);
+    if RESTARTING.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    watch().ask_again(Instant::now());
+    std::thread::spawn(|| {
+        stop();
+        start(Watch::ask_again);
+        RESTARTING.store(false, Ordering::SeqCst);
+    });
+}
+
+/// Asks it to quit, and ends it when it does not: a frozen one never gets to the question.
+fn stop() {
+    if exchange(STOP_REQUEST.as_bytes()).is_some() && gone_in_time() {
+        return;
+    }
+    let _ = Command::new("pkill").args(["-KILL", "-x", DAEMON]).status();
+    gone_in_time();
+}
+
+fn gone_in_time() -> bool {
+    let start = Instant::now();
+    while running_for().is_some() {
+        if start.elapsed() >= QUIT_TIMEOUT {
+            return false;
+        }
+        std::thread::sleep(QUIT_POLL);
+    }
+    true
 }
 
 /// Its download page, in the browser.
@@ -617,15 +788,43 @@ mod tests {
         assert_eq!(kept[1].fader, None);
     }
 
+    /// Running since long before the test.
+    const OLD: Duration = Duration::from_secs(60 * 60);
+    const LOOK_EVERY: Duration = Duration::from_secs(5);
+
+    /// Looks at a silent Utility every 5 s from `start`, for `time`. The state at the end.
+    fn stay_silent(watch: &mut Watch, start: Instant, time: Duration) -> UtilityState {
+        let mut now = start;
+        loop {
+            let state = watch.judge(Seen::Silent { age: OLD }, now);
+            if now >= start + time {
+                return state;
+            }
+            now += LOOK_EVERY;
+        }
+    }
+
     #[test]
     fn a_utility_this_app_started_is_starting_until_it_takes_too_long() {
         let start = Instant::now();
+        let slow = start + Duration::from_secs(36);
+        let age = Duration::from_secs(36);
         let late = start + START_TIMEOUT;
         let mut watch = Watch::new();
         watch.ask(start);
         assert_eq!(watch.judge(Seen::NotRunning, start), UtilityState::Starting);
-        assert_eq!(watch.judge(Seen::Silent, start), UtilityState::Starting);
-        assert_eq!(watch.judge(Seen::NoMixer, late), UtilityState::NoMixer);
+        assert_eq!(
+            watch.judge(Seen::Silent { age }, slow),
+            UtilityState::Starting
+        );
+        assert_eq!(
+            watch.judge(Seen::NoMixer { age }, slow),
+            UtilityState::Starting
+        );
+        assert_eq!(
+            watch.judge(Seen::NoMixer { age: START_TIMEOUT }, late),
+            UtilityState::NoMixer
+        );
         assert_eq!(watch.judge(Seen::Mixer, late), UtilityState::Ready);
     }
 
@@ -653,7 +852,7 @@ mod tests {
         let now = Instant::now();
         let mut watch = Watch::new();
         watch.ask(now);
-        watch.start_ended();
+        watch.start_ended(now);
         assert_eq!(
             watch.judge(Seen::NotRunning, now),
             UtilityState::StartFailed
@@ -661,12 +860,95 @@ mod tests {
     }
 
     #[test]
+    fn the_old_one_going_away_does_not_fail_the_new_start() {
+        let old = Instant::now();
+        let new = old + Duration::from_secs(1);
+        let mut watch = Watch::new();
+        watch.ask(old);
+        watch.ask(new);
+        watch.start_ended(old);
+        assert_eq!(watch.judge(Seen::NotRunning, new), UtilityState::Starting);
+    }
+
+    #[test]
     fn a_utility_that_quits_is_closed_and_never_starting() {
         let now = Instant::now();
         let mut watch = Watch::new();
         watch.judge(Seen::Mixer, now);
-        assert_eq!(watch.judge(Seen::Silent, now), UtilityState::Closed);
+        assert_eq!(
+            watch.judge(Seen::Silent { age: OLD }, now),
+            UtilityState::Reconnecting
+        );
         assert_eq!(watch.judge(Seen::NotRunning, now), UtilityState::Closed);
+    }
+
+    #[test]
+    fn a_frozen_utility_says_so_and_is_restarted_once() {
+        let start = Instant::now();
+        let mut watch = Watch::new();
+        watch.judge(Seen::Mixer, start);
+        assert_eq!(
+            stay_silent(&mut watch, start, SILENT_TIMEOUT),
+            UtilityState::NotResponding
+        );
+        assert!(!watch.wants_restart(start + SILENT_TIMEOUT));
+
+        let frozen = start + FROZEN_TIMEOUT;
+        stay_silent(&mut watch, start + SILENT_TIMEOUT, FROZEN_TIMEOUT);
+        assert!(watch.wants_restart(frozen));
+
+        watch.ask_again(frozen);
+        assert_eq!(
+            watch.judge(Seen::NotRunning, frozen),
+            UtilityState::Restarting
+        );
+        let again = frozen + START_TIMEOUT;
+        assert_eq!(
+            stay_silent(&mut watch, again, FROZEN_TIMEOUT),
+            UtilityState::StillNotResponding
+        );
+        assert!(!watch.wants_restart(again + FROZEN_TIMEOUT));
+
+        // Once it has had the mixer again, a new freeze is a new one.
+        watch.judge(Seen::Mixer, again);
+        stay_silent(&mut watch, again, FROZEN_TIMEOUT);
+        assert!(watch.wants_restart(again + FROZEN_TIMEOUT));
+    }
+
+    #[test]
+    fn a_first_start_after_a_restart_is_not_called_a_restart() {
+        let now = Instant::now();
+        let mut watch = Watch::new();
+        watch.ask_again(now);
+        watch.ask(now);
+        assert_eq!(watch.judge(Seen::NotRunning, now), UtilityState::Starting);
+    }
+
+    #[test]
+    fn a_utility_that_was_frozen_before_this_app_started_is_noticed() {
+        let now = Instant::now();
+        let mut watch = Watch::new();
+        watch.ask(now);
+        // What starting does when one already runs.
+        watch.reset();
+        assert_eq!(
+            stay_silent(&mut watch, now, SILENT_TIMEOUT),
+            UtilityState::NotResponding
+        );
+    }
+
+    #[test]
+    fn two_silent_looks_far_apart_are_not_a_freeze() {
+        let now = Instant::now();
+        let mut watch = Watch::new();
+        watch.judge(Seen::Mixer, now);
+        watch.judge(Seen::Silent { age: OLD }, now);
+        let later = now + OLD;
+        assert_eq!(
+            watch.judge(Seen::Silent { age: OLD }, later),
+            UtilityState::Reconnecting
+        );
+        assert!(!watch.wants_restart(later));
     }
 
     #[test]
@@ -676,11 +958,29 @@ mod tests {
         watch.judge(Seen::Mixer, now);
         watch.unplugged();
         let back = now + START_TIMEOUT * 10;
-        assert_eq!(watch.judge(Seen::NoMixer, back), UtilityState::Reconnecting);
+        let seen = Seen::NoMixer { age: OLD };
+        assert_eq!(watch.judge(seen, back), UtilityState::Reconnecting);
         assert_eq!(
-            watch.judge(Seen::NoMixer, back + START_TIMEOUT),
+            watch.judge(seen, back + FIND_TIMEOUT),
             UtilityState::NoMixer
         );
+    }
+
+    #[test]
+    fn reads_how_long_a_process_has_run() {
+        let list = "01-02:03:04 launchd\n   00:36 goxlr-daemon\n02:03:04 goxlr-daemon-ui\n";
+        assert_eq!(longest_running(list, DAEMON), Some(Duration::from_secs(36)));
+        assert_eq!(longest_running(list, "nothing"), None);
+        assert_eq!(
+            parse_etime("01-02:03:04"),
+            Some(Duration::from_secs(93_784))
+        );
+    }
+
+    #[test]
+    fn the_stop_request_gives_its_own_length() {
+        let (head, body) = STOP_REQUEST.split_once("\r\n\r\n").unwrap();
+        assert!(head.ends_with(&format!("Content-Length: {}", body.len())));
     }
 
     #[test]

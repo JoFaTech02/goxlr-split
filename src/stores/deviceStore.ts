@@ -29,6 +29,7 @@ type DeviceStoreState = {
   removeMicDriver: () => Promise<void>
   setShowIn: (place: Place) => Promise<void>
   startUtility: () => Promise<void>
+  restartUtility: () => Promise<void>
   restartEngine: () => Promise<void>
   setOpenUtility: (enabled: boolean) => Promise<void>
   setAsleep: (asleep: boolean) => Promise<void>
@@ -77,6 +78,7 @@ export const useDeviceStore = create<DeviceStoreState>()((set, get) => {
     installMicDriver: () => run(api.installMicDriver),
     removeMicDriver: () => run(api.removeMicDriver),
     startUtility: () => run(api.startUtility),
+    restartUtility: () => run(api.restartUtility),
     restartEngine: () => run(api.restartEngine),
     setOpenUtility: enabled => run(() => api.setOpenUtility(enabled)),
     setShowIn: place => run(() => api.setShowIn(place)),
