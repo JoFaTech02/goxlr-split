@@ -53,7 +53,7 @@ import {
 import type { MicDriverState, Place, Theme } from '../../lib/types'
 import { btnDangerSmall, btnRemoveSmall, btnRestart, btnSecondarySmall, chip, chipProblem, hint, panel } from '../../lib/ui'
 import { useAppStore } from '../../stores/appStore'
-import { useDeviceStore, useExistingCount, useUtilityOn } from '../../stores/deviceStore'
+import { useDeviceStore, useExistingCount, useProblem, useUtilityOn } from '../../stores/deviceStore'
 import { Mark } from '../ui/Mark'
 import { Segmented } from '../ui/Segmented'
 import { Switch } from '../ui/Switch'
@@ -74,6 +74,21 @@ const MIC_DRIVER_HINTS: Record<MicDriverState, string> = {
  *  purpose is not an unfinished setup: Setup keeps showing the settings. */
 const FINISHED_KEY = 'setupFinished'
 
+/** The mixer has the card that says what is wrong, so a problem that comes up here opens it. Only
+ *  then: with the problem known, Setup can be opened again and stays. */
+function useShowProblem(inSteps: boolean) {
+  const problem = useProblem()
+  const setView = useAppStore(s => s.setView)
+  const last = useRef(problem)
+  useEffect(() => {
+    if (problem === last.current) return
+    last.current = problem
+    // The steps ask for the GoXLR themselves, and a Utility on its way up is soon there.
+    const comingUp = problem === 'starting' || problem === 'restarting'
+    if (problem !== null && !comingUp && !inSteps) setView('mixer')
+  }, [problem, inSteps, setView])
+}
+
 /** Setup: the steps until they have all been done once, then one status line and the settings. */
 export function SetupView() {
   const steps = useSteps()
@@ -86,6 +101,7 @@ export function SetupView() {
     setFinished(true)
   }
   const showSteps = again || (!finished && !allDone)
+  useShowProblem(showSteps)
 
   return (
     <div className="-m-4 min-h-0 flex-1 overflow-y-auto p-4 [scrollbar-gutter:stable]">

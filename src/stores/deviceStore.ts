@@ -96,7 +96,7 @@ export type BoardProblem = 'unplugged' | 'engineStopped' | Exclude<UtilityState,
 /** Long enough to read that it worked, before the mixer comes back. */
 const OPENED_MS = 1600
 
-const useProblem = () =>
+export const useProblem = () =>
   useDeviceStore((s): BoardProblem | null => {
     if (!s.overview?.status.goxlr) return 'unplugged'
     if (s.overview.engineStopped) return 'engineStopped'
