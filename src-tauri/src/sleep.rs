@@ -1,6 +1,7 @@
 //! Puts the desk to sleep by loading the user's own Sleep profile, the way the Utility switches
 //! profiles: faders and lights change in one go and the GoXLR moves its own motors. Waking loads
-//! the profile that was active, as it is saved. Sleep itself is never saved into it.
+//! the profile that was active, which is saved right before, so the desk comes back as it was left.
+//! Sleep itself is never saved into it.
 
 use std::sync::Mutex;
 use std::time::Instant;
@@ -57,9 +58,19 @@ pub fn sleep() -> Result<(), UtilityError> {
     if show::is_running() {
         return Err(UtilityError::ShowRunning);
     }
+    let looked = Instant::now();
     let desk = utility::desk()?;
     if !can_sleep(&desk) {
         return Err(UtilityError::NoSleepProfile);
+    }
+    notice(&desk, looked);
+    if is_asleep() {
+        return Ok(());
+    }
+    let mut connection = Connection::open(&desk.serial)?;
+    // Waking loads the profile from disk, so what is not in it yet would be lost.
+    if desk.profile != SLEEP_PROFILE {
+        connection.save_profile()?;
     }
     {
         let mut asleep = ASLEEP.lock().map_err(|_| UtilityError::NotRunning)?;
@@ -76,7 +87,7 @@ pub fn sleep() -> Result<(), UtilityError> {
     // A whole profile, as the Utility loads one. Faders set one by one, in steps or apart from
     // the lights, all felt rougher on the desk than this. While asleep, the Sleep profile's
     // routing and mic settings apply too.
-    let loaded = Connection::open(&desk.serial).and_then(|mut c| c.load_profile(SLEEP_PROFILE));
+    let loaded = connection.load_profile(SLEEP_PROFILE);
     // Also after a failure: the next look then tells whether the desk sleeps or not.
     if let Ok(mut asleep) = ASLEEP.lock() {
         if let Some(asleep) = asleep.as_mut() {
@@ -101,8 +112,7 @@ pub fn wake() -> Result<(), UtilityError> {
         Some(asleep) => asleep.before.clone(),
         None => return Ok(()),
     };
-    // The profile as saved, as if picked in the Utility: colours, faders and knobs all come
-    // from it.
+    // As if picked in the Utility: colours, faders and knobs all come from the saved profile.
     Connection::open(&before.serial)?.load_profile(&before.profile)?;
     if let Ok(mut asleep) = ASLEEP.lock() {
         *asleep = None;
