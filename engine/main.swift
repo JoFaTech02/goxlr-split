@@ -341,6 +341,9 @@ struct RouteError: Error {
     let message: String
 }
 
+/// How long a new route may take to catch an app before it takes over anyway.
+let takeOverLimit = 2.0
+
 final class Route {
     let rule: Rule
     let processes: [AudioObjectID]
@@ -352,15 +355,25 @@ final class Route {
     /// Loudest sample since the meter last looked. Written by the audio thread, read and
     /// cleared by the main thread; a torn read only costs one wrong frame of a level bar.
     private let peak = UnsafeMutablePointer<Float>.allocate(capacity: 1)
+    /// Whether this route may play, and whether its audio has started. The audio thread reads the
+    /// first and sets the second.
+    private let mayPlay = UnsafeMutablePointer<Bool>.allocate(capacity: 1)
+    private let hasStarted = UnsafeMutablePointer<Bool>.allocate(capacity: 1)
+    /// The route this one takes over from. It catches the app until this one does.
+    private var replacing: Route?
     private var deviceListeners: [(AudioObjectID, AudioObjectPropertyListenerBlock)] = []
     private let probe: Probe? = FileManager.default.fileExists(atPath: debugFlag) ? Probe() : nil
 
-    init(rule: Rule, processes: [AudioObjectID], source: PlaybackTarget, goxlrUID: String,
+    /// With `old`, that route keeps playing until this one has caught the app, and is stopped then.
+    /// Stopping it first would let the app be heard on its own output in between.
+    init(rule: Rule, processes: [AudioObjectID], source: PlaybackTarget, goxlrUID: String, replacing old: Route?,
          onSourceMoved: @escaping () -> Void) throws {
         self.rule = rule
         self.processes = processes
         self.source = source
         peak.initialize(to: 0)
+        mayPlay.initialize(to: old == nil)
+        hasStarted.initialize(to: false)
 
         // Not a stereo mixdown: macOS scales that by the device's channel count, and
         // into a ten-channel device that measured 20 dB too quiet. Tapping the device
@@ -403,7 +416,7 @@ final class Route {
         let loopback = probe?.loopback
         // The GoXLR sends back what arrives on each output: System on inputs 9-10, then Game, Chat, Music, Sample.
         let loopbackChannel = 8 + left
-        let peak = self.peak
+        let peak = self.peak, mayPlay = self.mayPlay, hasStarted = self.hasStarted
 
         status = AudioDeviceCreateIOProcIDWithBlock(&ioProc, aggregate, nil) { _, inputData, _, outputData, _ in
             // Real-time thread: no allocation, no locks, no Swift arrays.
@@ -477,6 +490,8 @@ final class Route {
             }
             peak.pointee = loudest
 
+            hasStarted.pointee = true
+            guard mayPlay.pointee else { return }
             var firstChannel = 0
             for buffer in output {
                 let channels = Int(buffer.mNumberChannels)
@@ -509,6 +524,11 @@ final class Route {
             throw RouteError(message: "The route would not start (error \(status))")
         }
 
+        if let old {
+            replacing = old
+            takeOver(limit: .now() + takeOverLimit)
+        }
+
         // An app can be pointed at another output while it runs. Its tap reads one device, so it must follow.
         for process in processes {
             var addr = address(kAudioProcessPropertyDevices)
@@ -533,6 +553,20 @@ final class Route {
         }
     }
 
+    /// The audio only starts while the app plays. A quiet app has nothing to lose at the limit.
+    private func takeOver(limit: DispatchTime) {
+        guard let old = replacing else { return }
+        if hasStarted.pointee || DispatchTime.now() >= limit {
+            replacing = nil
+            // Handed over before the old one is taken down, which can take a while on a busy Mac.
+            old.mayPlay.pointee = false
+            mayPlay.pointee = true
+            old.stop()
+            return
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.01) { [weak self] in self?.takeOver(limit: limit) }
+    }
+
     /// The loudest sample since the last call, 0...1.
     func takePeak() -> Float {
         let value = peak.pointee
@@ -541,6 +575,8 @@ final class Route {
     }
 
     func stop() {
+        replacing?.stop()
+        replacing = nil
         for (process, block) in deviceListeners {
             var addr = address(kAudioProcessPropertyDevices)
             AudioObjectRemovePropertyListenerBlock(process, &addr, DispatchQueue.main, block)
@@ -822,9 +858,13 @@ struct LevelsMessage: Codable {
 let meterInterval = 1.0 / 30
 /// How long a move of the Mac's output may take, from the app's notice until the apps have followed.
 let moveTime = 8.0
-/// From the start of the silence until the app may move the output, and until the silence ends.
+/// From the start of the silence until the app may move the output, and until the silence may end.
 let hushLead = 0.2
 let hushTime = 1.7
+/// How often to look again when the routes are not done by then, and when to give up:
+/// sound on the wrong fader beats an app that stays silent.
+let hushCheck = 0.3
+let hushLimit = 5.0
 
 struct RuleState: Codable, Equatable {
     let bundleId: String
@@ -912,10 +952,26 @@ final class Engine {
         DispatchQueue.main.asyncAfter(deadline: .now() + (hush == nil ? 0 : hushLead)) {
             emit(ReadyMessage(ready: move.to))
         }
-        let quiet = hush
-        DispatchQueue.main.asyncAfter(deadline: .now() + hushTime) { [weak self] in
-            quiet?.stop()
-            if self?.hush === quiet { self?.hush = nil }
+        guard let quiet = hush else { return }
+        endHush(quiet, after: hushTime, limit: .now() + hushLimit)
+    }
+
+    /// Ends the silence once the output has moved and a fresh look finds no route to change.
+    /// The silence is a device of its own, so ending it puts off a reconcile that is waiting:
+    /// that one runs here first, while the apps are still silent.
+    private func endHush(_ quiet: Hush, after delay: Double, limit: DispatchTime) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
+            guard let self, self.hush === quiet else { return }
+            let moved = self.move.map { defaultPlaybackTarget()?.uid == $0.to } ?? true
+            self.pending?.cancel()
+            let changed = self.reconcile()
+            guard self.hush === quiet else { return }
+            if !moved || changed, DispatchTime.now() < limit {
+                self.endHush(quiet, after: hushCheck, limit: limit)
+                return
+            }
+            quiet.stop()
+            self.hush = nil
         }
     }
 
@@ -949,10 +1005,13 @@ final class Engine {
         if owesReady { reconcile() } else { reconcileSoon() }
     }
 
-    private func reconcile() {
+    /// Returns whether any route was made or dropped.
+    @discardableResult
+    private func reconcile() -> Bool {
         // Its routes went when it left. A reconcile is due once it has settled.
-        if presence.settling { return }
+        if presence.settling { return false }
         defer { sayReady() }
+        var changed = false
         let goxlr = goxlrUID()
         let processes = audioProcesses()
         errors.removeAll()
@@ -960,39 +1019,48 @@ final class Engine {
         for (bundleID, route) in routes where !rules.contains(route.rule) || goxlr == nil {
             route.stop()
             routes[bundleID] = nil
+            changed = true
         }
         guard let goxlr else {
             rules.forEach { errors[$0.bundleId] = "The GoXLR is not connected." }
             report()
-            return
+            return changed
         }
 
         for rule in rules {
             let appPIDs = pids(ofApp: rule.bundleId)
             let wanted = processes.filter { belongs($0, to: rule.bundleId, appPIDs: appPIDs) }.map(\.object).sorted()
             let source = source(of: wanted)
-            if let route = routes[rule.bundleId] {
+            let old = routes[rule.bundleId]
+            if let route = old {
                 if route.processes == wanted, route.source == source { continue }
                 // A helper process came or went, or the app moved to another output.
                 // The tap names its processes and its device, so it is rebuilt.
-                route.stop()
                 routes[rule.bundleId] = nil
+                changed = true
             }
-            if wanted.isEmpty { continue }
             // An app sent to another device is left alone and plays there. It goes back
             // to its fader when it is sent to the GoXLR again.
-            guard let source, reachesGoXLR(source.uid, goxlrUID: goxlr) else { continue }
+            guard !wanted.isEmpty, let source, reachesGoXLR(source.uid, goxlrUID: goxlr) else {
+                old?.stop()
+                continue
+            }
             do {
-                routes[rule.bundleId] = try Route(rule: rule, processes: wanted, source: source, goxlrUID: goxlr) { [weak self] in
+                routes[rule.bundleId] = try Route(rule: rule, processes: wanted, source: source, goxlrUID: goxlr,
+                                                  replacing: old) { [weak self] in
                     self?.reconcileSoon()
                 }
+                changed = true
             } catch let error as RouteError {
+                old?.stop()
                 errors[rule.bundleId] = error.message
             } catch {
+                old?.stop()
                 errors[rule.bundleId] = "\(error)"
             }
         }
         report()
+        return changed
     }
 
     private func report() {
