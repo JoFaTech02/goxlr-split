@@ -333,6 +333,11 @@ const MIC_SOURCES: [&str; 2] = ["Microphone", "Samples"];
 /// What can be added to it from the window: the sound of the Mac's own channels.
 pub const FRIEND_SOURCES: [&str; 4] = ["Music", "Chat", "System", "Game"];
 
+/// True: remembered as the profile to start with.
+fn load_profile_command(profile: &str) -> Value {
+    serde_json::json!({ "LoadProfile": [profile, true] })
+}
+
 impl Desk {
     /// What the Chat Mic carries besides the mic: what a friend on a call hears on top of the voice.
     pub fn chat_mic_extras(&self) -> Vec<String> {
@@ -397,10 +402,10 @@ impl Connection {
         self.command(serde_json::json!({ "SaveProfile": [] }))
     }
 
-    /// Loads a saved profile whole, as picking it in the Utility does. False: not remembered as
-    /// the profile to start with, the same as the Utility's own sleep commands send.
+    /// Loads a saved profile whole, as picking it in the Utility does. The Utility also
+    /// starts with it from then on, and loads it when the GoXLR is plugged in.
     pub fn load_profile(&mut self, profile: &str) -> Result<(), UtilityError> {
-        self.command(serde_json::json!({ "LoadProfile": [profile, false] }))
+        self.command(load_profile_command(profile))
     }
 
     /// Puts the lighting back to what the saved profile says.
@@ -580,6 +585,14 @@ mod tests {
             "C":{"channel":"Chat","scribble":{"bottom_text":"Discord"},"mute_state":"MutedToAll"},
             "D":{"channel":"System","scribble":null,"mute_state":"Unmuted"}},
         "levels":{"volumes":{"System":149,"Game":128,"Chat":187,"Sample":255,"Music":0}}}}}"#;
+
+    #[test]
+    fn a_loaded_profile_is_the_one_the_utility_starts_with() {
+        assert_eq!(
+            load_profile_command("Sleep"),
+            serde_json::json!({ "LoadProfile": ["Sleep", true] })
+        );
+    }
 
     #[test]
     fn reads_the_fader_letter_name_mute_and_volume() {
