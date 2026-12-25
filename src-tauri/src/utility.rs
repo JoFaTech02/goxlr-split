@@ -630,7 +630,7 @@ pub fn to_raw(percent: u8) -> u8 {
     (f64::from(percent.min(100)) / 100.0 * FULL_VOLUME).round() as u8
 }
 
-fn connect() -> Option<TcpStream> {
+pub(crate) fn connect() -> Option<TcpStream> {
     // The Utility may listen on either the IPv4 or the IPv6 loopback.
     let stream = UTILITY_ADDRESS
         .to_socket_addrs()
