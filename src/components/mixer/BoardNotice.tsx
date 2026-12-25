@@ -1,8 +1,10 @@
-import { CircleAlert, CircleCheck, Download, LoaderCircle, SlidersVertical, TriangleAlert, Unplug } from 'lucide-react'
+import { CircleAlert, CircleCheck, Download, LoaderCircle, Moon, SlidersVertical, TriangleAlert, Unplug } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 import { useCallback, useState } from 'react'
 import { api, errorMessage } from '../../lib/api'
 import {
+  ASLEEP,
+  ASLEEP_HINT,
   DOWNLOAD_UTILITY,
   ENGINE_STOPPED,
   ENGINE_STOPPED_HINT,
@@ -29,6 +31,7 @@ import {
   UTILITY_START_FAILED,
   UTILITY_START_FAILED_HINT,
   UTILITY_STILL_NOT_RESPONDING_HINT,
+  WAKE,
 } from '../../lib/text'
 import { btnPrimary } from '../../lib/ui'
 import { useAppStore } from '../../stores/appStore'
@@ -39,7 +42,7 @@ import { NoticeCard } from '../ui/NoticeCard'
 type Action = { label: string; run: () => Promise<void> }
 type Notice = { icon: LucideIcon; iconLook: string; title: string; text: string; action?: Action }
 
-type NoticeKind = BoardProblem | 'opened'
+type NoticeKind = BoardProblem | 'asleep' | 'opened'
 
 const startUtility = () => useDeviceStore.getState().startUtility()
 const restartUtility = () => useDeviceStore.getState().restartUtility()
@@ -64,6 +67,13 @@ const NOTICES: Record<NoticeKind, Notice> = {
     iconLook: 'animate-spin text-ink-muted',
     title: UTILITY_RESTARTING,
     text: UTILITY_RESTARTING_HINT,
+  },
+  asleep: {
+    icon: Moon,
+    iconLook: 'text-ink-muted',
+    title: ASLEEP,
+    text: ASLEEP_HINT,
+    action: { label: WAKE, run: () => useDeviceStore.getState().setAsleep(false) },
   },
   opened: { icon: CircleCheck, iconLook: 'text-success', title: UTILITY_OPENED, text: UTILITY_OPENED_HINT },
   startFailed: {
@@ -110,7 +120,8 @@ const NOTICES: Record<NoticeKind, Notice> = {
   },
 }
 
-/** Over the dimmed board while something is wrong, so it cannot be mistaken for a quiet desk.
+/** Over the dimmed board while something is wrong or the desk sleeps, so faders at 0 are not
+ *  mistaken for a quiet desk.
  *  Always there, so it can fade out as well as in. */
 export function BoardNotice({ kind }: { kind: NoticeKind | null }) {
   const busy = useDeviceStore(s => s.busy)

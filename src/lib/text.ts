@@ -35,6 +35,7 @@ export const LOAD_FAILED_HINT = 'Try again, or quit and open it again.'
 export const QUIT = 'Quit'
 
 export const goxlrConnected = (name: string) => `${name} connected`
+export const goxlrAsleep = (name: string) => `${name} asleep`
 
 export const CREATE = 'Create devices'
 export const REPAIR = 'Repair devices'
@@ -145,6 +146,8 @@ export const STATUS_SHOW_DONE = 'Show over. Everything is back where it was.'
 // Sleep
 export const SLEEP = 'Sleep'
 export const WAKE = 'Wake'
+export const ASLEEP = 'GoXLR is asleep'
+export const ASLEEP_HINT = 'Lights off, faders down. Wake brings everything back.'
 export const SLEEPING = 'Sleeping…'
 export const WAKING = 'Waking…'
 export const SLEEP_TITLE = 'Loads your Sleep profile: lights off, faders down'

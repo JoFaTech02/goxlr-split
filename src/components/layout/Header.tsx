@@ -17,6 +17,7 @@ import {
   WAKE,
   WAKING,
   WAKE_TITLE,
+  goxlrAsleep,
   goxlrConnected,
 } from '../../lib/text'
 import { btnPrimarySmall, btnSecondarySmall, pill } from '../../lib/ui'
@@ -84,9 +85,13 @@ export function Header() {
     >
       {loaded && (
         <span data-tauri-drag-region className={pill} role="status">
-          <span className={`size-2 shrink-0 rounded-full ${goxlr ? 'bg-success' : 'bg-warning'}`} />
+          {goxlr && asleep ? (
+            <Moon className="size-3.5 shrink-0 text-ink-muted" strokeWidth={2} />
+          ) : (
+            <span className={`size-2 shrink-0 rounded-full ${goxlr ? 'bg-success' : 'bg-warning'}`} />
+          )}
           <span data-tauri-drag-region className="truncate">
-            {goxlr ? goxlrConnected(goxlr) : GOXLR_NOT_FOUND}
+            {goxlr ? (asleep ? goxlrAsleep(goxlr) : goxlrConnected(goxlr)) : GOXLR_NOT_FOUND}
           </span>
         </span>
       )}

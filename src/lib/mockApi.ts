@@ -64,7 +64,8 @@ const SHOWCASE_LEVELS: Record<string, number> = {
 }
 const SHOWCASE_MIC = 0.3
 
-/** `?state=closed` and so on show the mixer as it is when the GoXLR Utility is not there. */
+/** `?state=closed` and so on show the mixer as it is when the GoXLR Utility is not there, and
+ *  `?state=asleep` as it is when the desk sleeps. */
 const UTILITY_STATES: UtilityState[] = [
   'starting',
   'restarting',
@@ -134,7 +135,7 @@ let overview: Overview = {
   showIn: 'menu-bar',
   openUtility: true,
   sleepWithMac: false,
-  asleep: false,
+  asleep: state === 'asleep',
   canSleep: !UTILITY_STATES.some(s => s === state),
 }
 

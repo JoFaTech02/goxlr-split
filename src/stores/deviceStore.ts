@@ -106,9 +106,10 @@ export const useProblem = () =>
     return utility === 'ready' || utility === 'reconnecting' ? null : utility
   })
 
-/** The problem, or for a moment after the Utility came up, that it did. */
-export const useBoardNotice = (): BoardProblem | 'opened' | null => {
+/** The problem, that the desk sleeps, or for a moment after the Utility came up, that it did. */
+export const useBoardNotice = (): BoardProblem | 'asleep' | 'opened' | null => {
   const problem = useProblem()
+  const asleep = useDeviceStore(s => s.overview?.asleep ?? false)
   const [last, setLast] = useState(problem)
   const [opened, setOpened] = useState(false)
   if (problem !== last) {
@@ -120,7 +121,7 @@ export const useBoardNotice = (): BoardProblem | 'opened' | null => {
     const timer = window.setTimeout(() => setOpened(false), OPENED_MS)
     return () => window.clearTimeout(timer)
   }, [opened])
-  return problem ?? (opened ? 'opened' : null)
+  return problem ?? (asleep ? 'asleep' : opened ? 'opened' : null)
 }
 
 /** 'create' when any device is missing, 'repair' when some only need fixing, null when there is nothing to do. */
