@@ -6,6 +6,7 @@ use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
 
+use crate::sleep::Before;
 use crate::stand_in::Memory;
 use crate::utility::FaderPlace;
 
@@ -51,6 +52,8 @@ pub struct Settings {
     pub sleep_with_mac: bool,
     /// The faders as the Utility last had them, for the window to show while it is closed.
     pub faders: Vec<FaderPlace>,
+    /// What Wake goes back to, while the desk sleeps.
+    pub asleep: Option<Before>,
 }
 
 pub const PLACES: [&str; 3] = ["menu-bar", "dock", "both"];
@@ -73,6 +76,7 @@ impl Default for Settings {
             open_utility: true,
             sleep_with_mac: false,
             faders: Vec::new(),
+            asleep: None,
         }
     }
 }
@@ -172,6 +176,10 @@ mod tests {
                 fader: "B".into(),
                 name: Some("Spotify".into()),
             }],
+            asleep: Some(Before {
+                serial: "S1".into(),
+                profile: "Streaming".into(),
+            }),
         };
         store.save(&changed).unwrap();
         assert_eq!(store.load(), changed);
@@ -188,6 +196,7 @@ mod tests {
         assert!(!loaded.use_defaults);
         assert!(loaded.open_utility);
         assert!(!loaded.sleep_with_mac);
+        assert_eq!(loaded.asleep, None);
     }
 
     #[test]

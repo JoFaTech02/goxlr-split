@@ -2,9 +2,15 @@
 //! profiles: faders and lights change in one go and the GoXLR moves its own motors. Waking loads
 //! the profile that was active, which is saved right before, so the desk comes back as it was left.
 //! Sleep itself is never saved into it.
+//!
+//! The Utility remembers Sleep as the profile to start with, so a desk that is plugged in again
+//! goes straight to it. What Wake goes back to is kept in the settings, as the desk can sleep for
+//! longer than this app runs.
 
-use std::sync::Mutex;
+use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
+
+use serde::{Deserialize, Serialize};
 
 use crate::show;
 use crate::utility::{self, Connection, Desk, UtilityError};
@@ -16,9 +22,16 @@ pub const SLEEP_PROFILE: &str = "Sleep";
 const WAKE_TRIES: u32 = 20;
 const WAKE_RETRY: Duration = Duration::from_millis(500);
 
+/// What Wake goes back to.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Before {
+    pub serial: String,
+    pub profile: String,
+}
+
 struct Asleep {
-    /// The desk as it was when it went to sleep.
-    before: Desk,
+    before: Before,
     /// When the Sleep profile was in place. None while it is still being loaded.
     since: Option<Instant>,
     /// It sleeps because the Mac does, and wakes with it. Not so when the user put it to sleep.
@@ -37,6 +50,32 @@ impl Asleep {
 /// None while the desk is awake.
 static ASLEEP: Mutex<Option<Asleep>> = Mutex::new(None);
 
+type Keep = Box<dyn Fn(Option<Before>) + Send + Sync>;
+
+/// Writes what Wake goes back to where it outlives the app. None once the desk is awake.
+static KEEP: OnceLock<Keep> = OnceLock::new();
+
+/// Takes up a sleep from before the app started. If the desk has been woken since, the first look
+/// at it tells.
+pub fn start(before: Option<Before>, keep: impl Fn(Option<Before>) + Send + Sync + 'static) {
+    if let Ok(mut asleep) = ASLEEP.lock() {
+        *asleep = before.map(|before| Asleep {
+            before,
+            since: Some(Instant::now()),
+            with_mac: false,
+        });
+    }
+    let _ = KEEP.set(Box::new(keep));
+}
+
+/// Called with the lock held, so two changes at once are kept in the order they were made.
+fn change(asleep: &mut Option<Asleep>, to: Option<Asleep>) {
+    *asleep = to;
+    if let Some(keep) = KEEP.get() {
+        keep(asleep.as_ref().map(|asleep| asleep.before.clone()));
+    }
+}
+
 pub fn is_asleep() -> bool {
     ASLEEP.lock().is_ok_and(|asleep| asleep.is_some())
 }
@@ -50,7 +89,7 @@ pub fn notice(desk: &Desk, looked: Instant) -> bool {
         .as_ref()
         .is_some_and(|asleep| asleep.was_woken(desk, looked));
     if woken {
-        *asleep = None;
+        change(&mut asleep, None);
     }
     woken
 }
@@ -113,11 +152,17 @@ fn fall_asleep(with_mac: bool) -> Result<(), UtilityError> {
         }
         // Set before the command, so a failure half way can still be woken from. The lock is not
         // held through the command: the menu reads it on the main thread.
-        *asleep = Some(Asleep {
-            before: desk.clone(),
-            since: None,
-            with_mac,
-        });
+        change(
+            &mut asleep,
+            Some(Asleep {
+                before: Before {
+                    serial: desk.serial.clone(),
+                    profile: desk.profile.clone(),
+                },
+                since: None,
+                with_mac,
+            }),
+        );
     }
     // A whole profile, as the Utility loads one. Faders set one by one, in steps or apart from
     // the lights, all felt rougher on the desk than this. While asleep, the Sleep profile's
@@ -150,7 +195,7 @@ pub fn wake() -> Result<(), UtilityError> {
     // As if picked in the Utility: colours, faders and knobs all come from the saved profile.
     Connection::open(&before.serial)?.load_profile(&before.profile)?;
     if let Ok(mut asleep) = ASLEEP.lock() {
-        *asleep = None;
+        change(&mut asleep, None);
     }
     Ok(())
 }
@@ -169,6 +214,13 @@ mod tests {
         }
     }
 
+    fn before() -> Before {
+        Before {
+            serial: "S1".to_string(),
+            profile: "JoFaTech".to_string(),
+        }
+    }
+
     fn on_profile(profile: &str) -> Desk {
         Desk {
             profile: profile.to_string(),
@@ -181,7 +233,7 @@ mod tests {
         let start = Instant::now();
         let later = start + Duration::from_secs(1);
         let asleep = Asleep {
-            before: on_profile("JoFaTech"),
+            before: before(),
             since: Some(start),
             with_mac: false,
         };
@@ -193,7 +245,7 @@ mod tests {
     fn a_look_from_before_the_desk_slept_does_not_wake_it() {
         let start = Instant::now();
         let mut asleep = Asleep {
-            before: on_profile("JoFaTech"),
+            before: before(),
             since: None,
             with_mac: false,
         };

@@ -95,6 +95,12 @@ pub fn run() {
                 tray::show_for_screenshot(app.handle());
                 return Ok(());
             }
+            let handle = app.handle().clone();
+            sleep::start(app.state::<AppSettings>().get().asleep, move |before| {
+                if let Err(e) = handle.state::<AppSettings>().update(|s| s.asleep = before) {
+                    eprintln!("{e}");
+                }
+            });
             // Said before the window opens, so it never calls the Utility closed for the moment
             // until `watch` starts it.
             if app.state::<AppSettings>().get().open_utility {
@@ -126,14 +132,9 @@ pub fn run() {
         // Closing the last window is not quitting: the menu bar icon stays.
         // Quit from the menu passes an exit code, and that one goes through.
         RunEvent::ExitRequested { api, code, .. } if code.is_none() => api.prevent_exit(),
-        // Un-mutes every routed app on the way out, and wakes the desk: nothing would remember
-        // to wake it otherwise.
-        RunEvent::Exit => {
-            app.state::<Router>().stop();
-            if let Err(e) = sleep::wake() {
-                eprintln!("{e}");
-            }
-        }
+        // Un-mutes every routed app on the way out. A sleeping desk sleeps on, and can be woken
+        // the next time the app runs.
+        RunEvent::Exit => app.state::<Router>().stop(),
         #[cfg(target_os = "macos")]
         RunEvent::Reopen { .. } if screenshot => tray::show_for_screenshot(app),
         #[cfg(target_os = "macos")]
