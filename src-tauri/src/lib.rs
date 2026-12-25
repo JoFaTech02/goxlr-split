@@ -2,6 +2,7 @@ mod commands;
 pub mod coreaudio;
 mod error;
 pub mod mic_driver;
+mod power;
 pub mod router;
 pub mod settings;
 pub mod show;
@@ -67,6 +68,7 @@ pub fn run() {
             devices::run_show,
             devices::set_asleep,
             devices::set_open_utility,
+            devices::set_sleep_with_mac,
             devices::start_utility,
             devices::download_utility,
             devices::restart_engine,
@@ -101,6 +103,7 @@ pub fn run() {
             tray::create(app.handle())?;
             tray::apply_presence(app.handle());
             watch(app.handle().clone());
+            follow_mac_sleep(app.handle());
             if !std::env::args().any(|arg| arg == HIDDEN_ARG) {
                 tray::show(app.handle());
             }
@@ -137,6 +140,33 @@ pub fn run() {
         RunEvent::Reopen { .. } => tray::show(app),
         _ => {}
     });
+}
+
+/// The Mac waits for the desk to fall asleep. Waking it can take a while, so not on the main thread.
+fn follow_mac_sleep(app: &AppHandle) {
+    let sleeping = app.clone();
+    let waking = app.clone();
+    power::watch(
+        move || {
+            if !sleeping.state::<AppSettings>().get().sleep_with_mac {
+                return;
+            }
+            if let Err(e) = sleep::sleep_with_mac() {
+                eprintln!("{e}");
+            }
+            tray::sync_sleep(&sleeping);
+        },
+        move || {
+            let app = waking.clone();
+            std::thread::spawn(move || {
+                if let Err(e) = sleep::wake_with_mac() {
+                    eprintln!("{e}");
+                }
+                tray::sync_sleep(&app);
+                let _ = app.emit(OVERVIEW_CHANGED, devices::overview(&app, split::status()));
+            });
+        },
+    );
 }
 
 /// Checks the devices once now, then only when CoreAudio reports a change.

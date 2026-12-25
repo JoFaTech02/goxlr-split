@@ -22,6 +22,7 @@ export type Api = {
   restartEngine: () => Promise<Overview>
   quit: () => Promise<void>
   setOpenUtility: (enabled: boolean) => Promise<Overview>
+  setSleepWithMac: (enabled: boolean) => Promise<Overview>
   setShowIn: (place: Place) => Promise<Overview>
   /** Adds one of the Mac's channels to what friends on a call hear, or takes it out. */
   setFriendsHear: (source: string, on: boolean) => Promise<Overview>

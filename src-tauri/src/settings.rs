@@ -47,6 +47,8 @@ pub struct Settings {
     pub mac_devices: Memory,
     /// Start the GoXLR Utility along with this app, once the GoXLR is there.
     pub open_utility: bool,
+    /// Put the desk to sleep when the Mac sleeps, and wake it when somebody is back.
+    pub sleep_with_mac: bool,
     /// The faders as the Utility last had them, for the window to show while it is closed.
     pub faders: Vec<FaderPlace>,
 }
@@ -69,6 +71,7 @@ impl Default for Settings {
             show_in: "menu-bar".to_string(),
             mac_devices: Memory::default(),
             open_utility: true,
+            sleep_with_mac: false,
             faders: Vec::new(),
         }
     }
@@ -163,6 +166,7 @@ mod tests {
                 },
             },
             open_utility: false,
+            sleep_with_mac: true,
             faders: vec![FaderPlace {
                 channel: "Music".into(),
                 fader: "B".into(),
@@ -183,6 +187,7 @@ mod tests {
         assert!(!loaded.keep_devices);
         assert!(!loaded.use_defaults);
         assert!(loaded.open_utility);
+        assert!(!loaded.sleep_with_mac);
     }
 
     #[test]

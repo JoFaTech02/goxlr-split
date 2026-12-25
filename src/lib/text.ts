@@ -143,6 +143,8 @@ export const SLEEPING = 'Sleeping…'
 export const WAKING = 'Waking…'
 export const SLEEP_TITLE = 'Loads your Sleep profile: lights off, faders down'
 export const WAKE_TITLE = 'Loads your profile as saved'
+export const SLEEP_WITH_MAC = 'Sleep when the Mac sleeps'
+export const SLEEP_WITH_MAC_HINT = 'The GoXLR wakes when you are back. A locked screen does not count.'
 export const SLEEP_NO_PROFILE_TITLE = 'Needs a profile named Sleep in the GoXLR Utility'
 
 /** Shown for a device that needs attention. Healthy devices get no text. */

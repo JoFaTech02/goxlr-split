@@ -31,6 +31,7 @@ type DeviceStoreState = {
   startUtility: () => Promise<void>
   restartEngine: () => Promise<void>
   setOpenUtility: (enabled: boolean) => Promise<void>
+  setSleepWithMac: (enabled: boolean) => Promise<void>
   setAsleep: (asleep: boolean) => Promise<void>
 }
 
@@ -79,6 +80,7 @@ export const useDeviceStore = create<DeviceStoreState>()((set, get) => {
     startUtility: () => run(api.startUtility),
     restartEngine: () => run(api.restartEngine),
     setOpenUtility: enabled => run(() => api.setOpenUtility(enabled)),
+    setSleepWithMac: enabled => run(() => api.setSleepWithMac(enabled)),
     setShowIn: place => run(() => api.setShowIn(place)),
     setAsleep: asleep => run(() => api.setAsleep(asleep)),
   }

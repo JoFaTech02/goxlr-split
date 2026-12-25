@@ -29,6 +29,7 @@ export const tauriApi: Api = {
   restartEngine: () => invoke<Overview>('restart_engine'),
   quit: () => invoke<void>('quit'),
   setOpenUtility: enabled => invoke<Overview>('set_open_utility', { enabled }),
+  setSleepWithMac: enabled => invoke<Overview>('set_sleep_with_mac', { enabled }),
   setShowIn: place => invoke<Overview>('set_show_in', { place }),
   setFriendsHear: (source, on) => invoke<Overview>('set_friends_hear', { source, on }),
   installMicDriver: () => invoke<Overview>('install_mic_driver'),

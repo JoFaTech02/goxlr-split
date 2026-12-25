@@ -96,6 +96,8 @@ export type Overview = {
   showIn: Place
   /** Start the GoXLR Utility along with this app. */
   openUtility: boolean
+  /** Put the desk to sleep when the Mac sleeps. */
+  sleepWithMac: boolean
 }
 
 /** reconnecting: it had the mixer and is about to have it again, as after a plug-in. */

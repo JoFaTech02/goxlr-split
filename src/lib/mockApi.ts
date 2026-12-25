@@ -115,6 +115,7 @@ let overview: Overview = {
   liveLevels: true,
   showIn: 'menu-bar',
   openUtility: true,
+  sleepWithMac: false,
   asleep: false,
   canSleep: !UTILITY_STATES.some(s => s === state),
 }
@@ -207,6 +208,10 @@ export const mockApi: Api = {
   quit: async () => {},
   setOpenUtility: enabled => {
     overview.openUtility = enabled
+    return result()
+  },
+  setSleepWithMac: enabled => {
+    overview.sleepWithMac = enabled
     return result()
   },
   setShowIn: place => {
