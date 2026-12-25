@@ -1,5 +1,4 @@
-import { CircleAlert, CircleCheck, Download, LoaderCircle, Moon, SlidersVertical, TriangleAlert, Unplug } from 'lucide-react'
-import type { LucideIcon } from 'lucide-react'
+import { CircleAlert, CircleCheck, Download, LoaderCircle, SlidersVertical, TriangleAlert, Unplug } from 'lucide-react'
 import { useCallback, useState } from 'react'
 import { api, errorMessage } from '../../lib/api'
 import {
@@ -37,10 +36,12 @@ import { btnPrimary } from '../../lib/ui'
 import { useAppStore } from '../../stores/appStore'
 import { useDeviceStore } from '../../stores/deviceStore'
 import type { BoardProblem } from '../../stores/deviceStore'
+import { NightSky } from '../ui/NightSky'
 import { NoticeCard } from '../ui/NoticeCard'
+import type { NoticeIcon } from '../ui/NoticeCard'
 
 type Action = { label: string; run: () => Promise<void> }
-type Notice = { icon: LucideIcon; iconLook: string; title: string; text: string; action?: Action }
+type Notice = { icon: NoticeIcon; iconLook: string; iconSize?: string; title: string; text: string; action?: Action }
 
 type NoticeKind = BoardProblem | 'asleep' | 'opened'
 
@@ -69,8 +70,9 @@ const NOTICES: Record<NoticeKind, Notice> = {
     text: UTILITY_RESTARTING_HINT,
   },
   asleep: {
-    icon: Moon,
-    iconLook: 'breathe text-ink-muted',
+    icon: NightSky,
+    iconLook: 'text-ink-muted',
+    iconSize: 'size-11',
     title: ASLEEP,
     text: ASLEEP_HINT,
     action: { label: WAKE, run: () => useDeviceStore.getState().setAsleep(false) },
