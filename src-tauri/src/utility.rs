@@ -493,6 +493,8 @@ pub struct Desk {
     pub chat_mic: Vec<(String, bool)>,
     /// Every profile saved in the Utility, by name.
     pub profiles: Vec<String>,
+    /// All the Utility says about the desk, to tell whether anything at all has changed.
+    pub everything: Value,
 }
 
 pub const MUTED_TO_ALL: &str = "MutedToAll";
@@ -630,7 +632,7 @@ pub fn to_raw(percent: u8) -> u8 {
     (f64::from(percent.min(100)) / 100.0 * FULL_VOLUME).round() as u8
 }
 
-fn connect() -> Option<TcpStream> {
+pub(crate) fn connect() -> Option<TcpStream> {
     // The Utility may listen on either the IPv4 or the IPv6 loopback.
     let stream = UTILITY_ADDRESS
         .to_socket_addrs()
@@ -707,6 +709,7 @@ pub fn parse_desk(body: &str) -> Option<Desk> {
         faders,
         chat_mic,
         profiles,
+        everything: mixer.clone(),
     })
 }
 

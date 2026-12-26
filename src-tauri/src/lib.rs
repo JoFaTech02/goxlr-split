@@ -1,3 +1,4 @@
+mod autosave;
 mod commands;
 pub mod coreaudio;
 mod error;
@@ -111,6 +112,7 @@ pub fn run() {
             tray::apply_presence(app.handle());
             watch(app.handle().clone());
             follow_mac_sleep(app.handle());
+            autosave::start();
             if !std::env::args().any(|arg| arg == HIDDEN_ARG) {
                 tray::show(app.handle());
             }

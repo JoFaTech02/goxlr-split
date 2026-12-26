@@ -12,6 +12,7 @@ use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
 
+use crate::autosave;
 use crate::show;
 use crate::utility::{self, Connection, Desk, UtilityError};
 
@@ -141,8 +142,9 @@ fn fall_asleep(with_mac: bool) -> Result<(), UtilityError> {
         return Ok(());
     }
     let mut connection = Connection::open(&desk.serial)?;
-    // Waking loads the profile from disk, so what is not in it yet would be lost.
-    if desk.profile != SLEEP_PROFILE {
+    // Waking loads the profile from disk, so what is not in it yet would be lost. With nothing new
+    // it is left alone: the motors stop a step off, and saving that each time makes levels creep.
+    if desk.profile != SLEEP_PROFILE && autosave::has_unsaved(&desk) {
         connection.save_profile()?;
     }
     {
@@ -211,6 +213,7 @@ mod tests {
             faders: Vec::new(),
             chat_mic: Vec::new(),
             profiles: profiles.iter().map(|p| p.to_string()).collect(),
+            everything: serde_json::Value::Null,
         }
     }
 
