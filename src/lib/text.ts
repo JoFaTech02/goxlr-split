@@ -4,18 +4,18 @@ export const UNKNOWN_ERROR = 'Something went wrong. Try again.'
 export const RETRY = 'Try again'
 
 export const GOXLR_NOT_FOUND = 'GoXLR not connected'
-export const GOXLR_UNPLUGGED_HINT = 'Plug it in and switch it on. Your apps go back to their faders by themselves.'
+export const GOXLR_UNPLUGGED_HINT = "Plug in your GoXLR and make sure it's on."
 
 // When something is wrong
 export const UTILITY_CLOSED = 'GoXLR Utility is closed'
-export const UTILITY_CLOSED_HINT = 'Open it to see your faders.'
+export const UTILITY_CLOSED_HINT = 'It needs to be open for GoXLR Split to work.'
 export const OPEN_UTILITY_NOW = 'Open GoXLR Utility'
 export const UTILITY_STARTING = 'Opening GoXLR Utility'
-export const UTILITY_STARTING_HINT = 'The faders show up here in a moment.'
+export const UTILITY_STARTING_HINT = 'Setting everything up. This takes a moment.'
 export const UTILITY_OPENED = 'GoXLR Utility is open'
 export const UTILITY_OPENED_HINT = 'Your faders are ready.'
-export const UTILITY_START_FAILED = 'GoXLR Utility did not open'
-export const UTILITY_START_FAILED_HINT = 'Try again, or open it from Applications.'
+export const UTILITY_START_FAILED = "GoXLR Utility didn't open"
+export const UTILITY_START_FAILED_HINT = 'Try opening it again.'
 export const UTILITY_NO_MIXER = "GoXLR Utility can't find your GoXLR"
 export const UTILITY_NO_MIXER_HINT = 'Restart it to try again.'
 export const UTILITY_NOT_RESPONDING = 'GoXLR Utility stopped responding'
@@ -25,16 +25,17 @@ export const UTILITY_RESTARTING = 'Restarting GoXLR Utility'
 export const UTILITY_RESTARTING_HINT = 'Your faders will be back in a moment.'
 export const RESTART_UTILITY = 'Restart'
 export const UTILITY_NOT_INSTALLED = 'GoXLR Utility is not installed'
-export const UTILITY_NOT_INSTALLED_HINT = 'GoXLR Split needs it to read the faders.'
+export const UTILITY_NOT_INSTALLED_HINT = 'Install it to use GoXLR Split.'
 export const DOWNLOAD_UTILITY = 'Download from GitHub'
-export const ENGINE_STOPPED = 'Apps are not going to their faders'
-export const ENGINE_STOPPED_HINT = 'The part that moves the sound has stopped.'
-export const RESTART_ENGINE = 'Start it again'
-export const LOAD_FAILED = 'GoXLR Split could not load'
+export const ENGINE_STOPPED = "Apps aren't reaching their faders"
+export const ENGINE_STOPPED_HINT = 'Sound routing has stopped.'
+export const RESTART_ENGINE = 'Restart'
+export const LOAD_FAILED = "GoXLR Split couldn't load"
 export const LOAD_FAILED_HINT = 'Try again, or quit and open it again.'
 export const QUIT = 'Quit'
 
 export const goxlrConnected = (name: string) => `${name} connected`
+export const goxlrAsleep = (name: string) => `${name} asleep`
 
 export const CREATE = 'Create devices'
 export const REPAIR = 'Repair devices'
@@ -145,6 +146,8 @@ export const STATUS_SHOW_DONE = 'Show over. Everything is back where it was.'
 // Sleep
 export const SLEEP = 'Sleep'
 export const WAKE = 'Wake'
+export const ASLEEP = 'GoXLR is sleeping'
+export const ASLEEP_HINT = 'Wake it to get it up and running.'
 export const SLEEPING = 'Sleeping…'
 export const WAKING = 'Waking…'
 export const SLEEP_TITLE = 'Loads your Sleep profile: lights off, faders down'

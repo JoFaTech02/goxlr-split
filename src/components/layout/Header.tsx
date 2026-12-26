@@ -17,6 +17,7 @@ import {
   WAKE,
   WAKING,
   WAKE_TITLE,
+  goxlrAsleep,
   goxlrConnected,
 } from '../../lib/text'
 import { btnPrimarySmall, btnSecondarySmall, pill } from '../../lib/ui'
@@ -62,16 +63,19 @@ export function Header() {
 
   // Going to sleep takes a few seconds while the faders come down one by one. The button says
   // so the whole time, instead of looking stuck.
-  const [switching, setSwitching] = useState<'sleep' | 'wake' | null>(null)
+  const [pressed, setPressed] = useState<'sleep' | 'wake' | null>(null)
+  // Wake can also be pressed on the card over the mixer.
+  const waking = useDeviceStore(s => s.waking)
+  const switching = waking ? 'wake' : pressed
   const switchSleep = useCallback(async () => {
     if (switching) return
-    setSwitching(asleep ? 'wake' : 'sleep')
+    setPressed(asleep ? 'wake' : 'sleep')
     try {
       await setAsleep(!asleep)
     } catch (e) {
       setStatus({ kind: 'error', text: errorMessage(e) })
     } finally {
-      setSwitching(null)
+      setPressed(null)
     }
   }, [asleep, switching, setAsleep, setStatus])
 
@@ -84,9 +88,13 @@ export function Header() {
     >
       {loaded && (
         <span data-tauri-drag-region className={pill} role="status">
-          <span className={`size-2 shrink-0 rounded-full ${goxlr ? 'bg-success' : 'bg-warning'}`} />
+          {goxlr && asleep ? (
+            <Moon className="size-3.5 shrink-0 text-ink-muted" strokeWidth={2} />
+          ) : (
+            <span className={`size-2 shrink-0 rounded-full ${goxlr ? 'bg-success' : 'bg-warning'}`} />
+          )}
           <span data-tauri-drag-region className="truncate">
-            {goxlr ? goxlrConnected(goxlr) : GOXLR_NOT_FOUND}
+            {goxlr ? (asleep ? goxlrAsleep(goxlr) : goxlrConnected(goxlr)) : GOXLR_NOT_FOUND}
           </span>
         </span>
       )}
