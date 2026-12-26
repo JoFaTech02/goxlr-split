@@ -528,6 +528,22 @@ pub fn desk() -> Result<Desk, UtilityError> {
         .ok_or(UtilityError::NotRunning)
 }
 
+/// Whether the Utility answers and has no GoXLR.
+pub fn is_unplugged() -> bool {
+    fetch().is_some_and(|body| has_no_mixer(&body))
+}
+
+fn has_no_mixer(body: &str) -> bool {
+    serde_json::from_str::<Value>(body)
+        .ok()
+        .and_then(|json| {
+            json.get("mixers")?
+                .as_object()
+                .map(|mixers| mixers.is_empty())
+        })
+        .unwrap_or(false)
+}
+
 /// One connection kept open for a burst of commands. Opening a fresh one each
 /// time costs about a third more, which a show at a dozen frames a second feels.
 pub struct Connection {
@@ -1036,5 +1052,12 @@ mod tests {
     fn anything_that_is_not_the_utilitys_json_is_none() {
         assert_eq!(parse("<html>nope</html>", &["System"]), None);
         assert_eq!(parse(r#"{"mixers":{}}"#, &["System"]), None);
+    }
+
+    #[test]
+    fn only_an_answer_without_a_mixer_means_unplugged() {
+        assert!(has_no_mixer(r#"{"mixers":{}}"#));
+        assert!(!has_no_mixer(r#"{"mixers":{"S1":{}}}"#));
+        assert!(!has_no_mixer(""));
     }
 }
