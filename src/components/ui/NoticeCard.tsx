@@ -18,7 +18,7 @@ export function NoticeCard({ icon: Icon, iconLook, title, text, children }: Noti
     <div className={`${panel} flex w-96 max-w-full flex-col items-center gap-2 px-6 py-5 text-center`}>
       <Icon className={`size-7 ${iconLook}`} strokeWidth={1.5} />
       <p className="text-title font-semibold text-ink">{title}</p>
-      <p className="text-body text-balance text-ink-muted">{text}</p>
+      <p className="-mt-1 text-body text-balance text-ink-muted">{text}</p>
       {children && <div className="mt-2 flex gap-2">{children}</div>}
     </div>
   )
