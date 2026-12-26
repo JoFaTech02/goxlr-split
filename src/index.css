@@ -179,28 +179,6 @@
   }
 }
 
-/* Slow, as stars are. Still for those who asked for less motion: the rule below only shortens an
-   animation, and a short loop flickers. */
-@media (prefers-reduced-motion: no-preference) {
-  .twinkle {
-    transform-box: fill-box;
-    transform-origin: center;
-    animation: twinkle 5s ease-in-out infinite;
-  }
-
-  /* The card stays in the page after waking, and must not go on unseen. */
-  [inert] .twinkle {
-    animation: none;
-  }
-}
-
-@keyframes twinkle {
-  50% {
-    opacity: 0.15;
-    transform: scale(0.55);
-  }
-}
-
 @keyframes view-in {
   from {
     opacity: 0;
