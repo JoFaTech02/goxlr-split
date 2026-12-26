@@ -19,7 +19,7 @@
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/mixer-dark.png">
-    <img src="docs/mixer-light.png" width="760" alt="The GoXLR Split window: one column per physical fader, with Spotify on Music, Discord and Chrome on Chat, and a suggestion to put FaceTime on Chat">
+    <img src="docs/mixer-light.png" width="824" alt="The GoXLR Split window: one column per physical fader, with Spotify on Music, Discord and Chrome on Chat, and a suggestion to put FaceTime on Chat">
   </picture>
 </p>
 
@@ -50,7 +50,7 @@ GoXLR Split fills that gap. It is not a second mixer: faders, mutes, effects and
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/setup-dark.png">
-    <img src="docs/setup-light.png" width="600" alt="Setup in five steps: find the GoXLR, create the sound devices, add the Chat Mic for Discord, use them on the Mac, put the first app on a fader">
+    <img src="docs/setup-light.png" width="814" alt="The Setup page once everything works: settings for the sound devices, the apps, GoXLR Split itself, the design and the fader show">
   </picture>
 </p>
 
