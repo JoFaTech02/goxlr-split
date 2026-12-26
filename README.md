@@ -41,7 +41,7 @@ GoXLR Split fills that gap. It is not a second mixer: faders, mutes, effects and
 - **Live levels:** a meter on every channel that carries routed sound, and on the microphone.
 - **Suggestions:** proposes a fader for an app from what it is (music, chat, game) and from whether it is using the microphone. Nothing is learned or sent anywhere, and nothing is applied without a click.
 - **Chat Mic for Discord:** a small audio driver adds a two-channel Chat Mic with only the GoXLR's Chat Mic on it. Discord and Chrome read only the first two channels of a mic, so the Chat Mic made from the whole GoXLR gave them the Stream Mix. Added from Setup, with the Mac's password, and removed the same way.
-- **Others also hear:** one switch per channel for what people in a call hear on top of your voice: the Chat Mic column of the GoXLR's routing.
+- **Let others hear:** switches for Music, System and Game, to share them in a call along with your voice.
 - **Mac defaults:** sets System as the Mac's output and Chat Mic as its input, for every app that does not choose for itself. While the GoXLR is unplugged the Mac goes back to its own devices.
 - **Sleep:** one button loads your Sleep profile in the GoXLR Utility, with the lights off and the faders down. Your own profile is saved first, and Wake loads it again. Setup can do both along with the Mac.
 - **Fader show:** a silent wave across the motorised faders with a colour sweep. Positions, mutes and lights are put back afterwards.
@@ -117,8 +117,9 @@ python3 scripts/contrast.py
 ## Troubleshooting
 
 - **macOS asks for the audio permission after every rebuild.** The build is signed ad hoc, so macOS identifies it by its hash. Set `APPLE_SIGNING_IDENTITY` as above.
-- **People in a Discord call hear your music, or no mic at all.** Discord and Chrome read only the first two channels of a mic. Add the Chat Mic for Discord in Setup, then leave Discord's Input on Default. Check "Others also hear" too.
+- **People in a Discord call hear your music, or no mic at all.** Discord and Chrome read only the first two channels of a mic. Add the Chat Mic for Discord in Setup, then leave Discord's Input on Default. Check "Let others hear" too.
 - **Your voice sounds processed or cut off in Discord.** The GoXLR already cleans the voice. In Discord's Voice settings turn off Noise Suppression, Echo Cancellation and Automatic Gain Control, and set the input sensitivity by hand.
+- **Sound you share in a call cuts out.** Turn off noise suppression in the call app.
 - **The Mac's mic is silent after GoXLR Split quits.** The Chat Mic is fed by GoXLR Split's engine, so it only carries sound while the app runs. Turn on "Start at login" in Setup.
 - **The GoXLR Utility's sampler records only your voice.** On a Mac it records the Stream Mix, not the Sampler mix. Tick the channel under Stream Mix in the GoXLR Utility's Routing while sampling.
 - **Every split device shows under both input and output in other apps.** Each one wraps the whole GoXLR, and macOS cannot make an aggregate device one-way. Pick outputs for sound and inputs for the microphone.
