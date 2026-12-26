@@ -98,8 +98,9 @@ export const faderLabel = (letter: string) => `Fader ${letter}`
 export const MIC_HEARD = 'Apps hear'
 /** The device name without the "(GoXLR)" every split device carries: on this card it is noise. */
 export const shortDevice = (name: string) => name.replace(/\s*\([^)]*\)\s*$/, '')
-export const FRIENDS_HEAR = 'Others also hear'
-export const FRIEND_SOURCES = ['Music', 'Chat', 'System', 'Game']
+export const FRIENDS_HEAR = 'Let others hear'
+/** Not Chat: that is the others' own voices, and the GoXLR Utility refuses the route. */
+export const FRIEND_SOURCES = ['Music', 'System', 'Game']
 export const MIC_OK_HINT = 'Leave Input on Default in Discord and other apps.'
 export const volumeText = (volume: number) => `${volume}%`
 export const MIC_WRONG_HINT = 'Others may hear your music. Turn on the defaults in Setup.'

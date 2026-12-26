@@ -503,8 +503,9 @@ pub const UNMUTED: &str = "Unmuted";
 pub const CHAT_MIC: &str = "ChatMic";
 /// What the Chat Mic carries for the voice itself.
 const MIC_SOURCES: [&str; 2] = ["Microphone", "Samples"];
-/// What can be added to it from the window: the sound of the Mac's own channels.
-pub const FRIEND_SOURCES: [&str; 4] = ["Music", "Chat", "System", "Game"];
+/// What can be added to it from the window. Not Chat: that is the others' own voices, and the
+/// Utility refuses the route.
+pub const FRIEND_SOURCES: [&str; 3] = ["Music", "System", "Game"];
 
 /// True: remembered as the profile to start with.
 fn load_profile_command(profile: &str) -> Value {

@@ -113,7 +113,7 @@ let overview: Overview = {
     { channel: 'Music', fader: 'B', faderName: 'Spotify', muted: state === 'missing', volume: 66 },
     { channel: 'Sample', fader: null, faderName: null, muted: false, volume: 90 },
   ],
-  chatMicExtras: screenshotMode || state === 'missing' ? [] : ['Chat', 'Music', 'Game', 'System'],
+  chatMicExtras: screenshotMode || state === 'missing' ? [] : ['Music', 'Game', 'System'],
   micDriver: state === 'missing' ? 'missing' : 'ready',
   apps: screenshotMode ? SHOWCASE_APPS : [
     app('com.hnc.Discord', 'Discord', 'System', { active: false, suggestion: 'Chat', suggestionReason: 'usingMic' }),
