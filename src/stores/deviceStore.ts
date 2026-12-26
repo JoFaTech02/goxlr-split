@@ -34,7 +34,12 @@ type DeviceStoreState = {
   setOpenUtility: (enabled: boolean) => Promise<void>
   setSleepWithMac: (enabled: boolean) => Promise<void>
   setAsleep: (asleep: boolean) => Promise<void>
+  /** While the desk is on its way back from sleep. */
+  waking: boolean
 }
+
+/** Loading the profile takes the desk about a second. A little more, so the card gets to show it. */
+const WAKING_MS = 1500
 
 export const useDeviceStore = create<DeviceStoreState>()((set, get) => {
   const run = async (action: () => Promise<Overview>) => {
@@ -51,6 +56,7 @@ export const useDeviceStore = create<DeviceStoreState>()((set, get) => {
     overview: null,
     loadError: null,
     busy: false,
+    waking: false,
     load: async () => {
       try {
         const overview = await api.getOverview()
@@ -84,7 +90,17 @@ export const useDeviceStore = create<DeviceStoreState>()((set, get) => {
     setOpenUtility: enabled => run(() => api.setOpenUtility(enabled)),
     setSleepWithMac: enabled => run(() => api.setSleepWithMac(enabled)),
     setShowIn: place => run(() => api.setShowIn(place)),
-    setAsleep: asleep => run(() => api.setAsleep(asleep)),
+    setAsleep: async asleep => {
+      if (asleep || get().busy) return run(() => api.setAsleep(asleep))
+      const shown = new Promise(resolve => window.setTimeout(resolve, WAKING_MS))
+      set({ waking: true })
+      try {
+        await run(() => api.setAsleep(false))
+        await shown
+      } finally {
+        set({ waking: false })
+      }
+    },
   }
 })
 
@@ -109,7 +125,8 @@ export const useProblem = () =>
 /** The problem, that the desk sleeps, or for a moment after the Utility came up, that it did. */
 export const useBoardNotice = (): BoardProblem | 'asleep' | 'opened' | null => {
   const problem = useProblem()
-  const asleep = useDeviceStore(s => s.overview?.asleep ?? false)
+  // The same card all the way up: it shows the waking too.
+  const asleep = useDeviceStore(s => s.waking || (s.overview?.asleep ?? false))
   const [last, setLast] = useState(problem)
   const [opened, setOpened] = useState(false)
   if (problem !== last) {

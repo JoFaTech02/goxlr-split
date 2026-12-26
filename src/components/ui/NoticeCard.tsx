@@ -1,9 +1,11 @@
-import type { LucideIcon } from 'lucide-react'
-import type { ReactNode } from 'react'
+import type { ComponentType, ReactNode } from 'react'
 import { panel } from '../../lib/ui'
 
+/** Any of Lucide's, or one drawn here. */
+export type NoticeIcon = ComponentType<{ className?: string; strokeWidth?: number }>
+
 type NoticeCardProps = {
-  icon: LucideIcon
+  icon: NoticeIcon
   /** Colour of the icon, and its spin while something is on its way. */
   iconLook: string
   title: string

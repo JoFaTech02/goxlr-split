@@ -1,5 +1,4 @@
-import { CircleAlert, CircleCheck, Download, LoaderCircle, Moon, SlidersVertical, TriangleAlert, Unplug } from 'lucide-react'
-import type { LucideIcon } from 'lucide-react'
+import { CircleAlert, CircleCheck, Download, LoaderCircle, SlidersVertical, TriangleAlert, Unplug } from 'lucide-react'
 import { useCallback, useState } from 'react'
 import { api, errorMessage } from '../../lib/api'
 import {
@@ -38,9 +37,12 @@ import { useAppStore } from '../../stores/appStore'
 import { useDeviceStore } from '../../stores/deviceStore'
 import type { BoardProblem } from '../../stores/deviceStore'
 import { NoticeCard } from '../ui/NoticeCard'
+import type { NoticeIcon } from '../ui/NoticeCard'
+import { WakingMoon } from '../ui/WakingMoon'
+import { WakeButton } from './WakeButton'
 
 type Action = { label: string; run: () => Promise<void> }
-type Notice = { icon: LucideIcon; iconLook: string; title: string; text: string; action?: Action }
+type Notice = { icon: NoticeIcon; iconLook: string; title: string; text: string; action?: Action }
 
 type NoticeKind = BoardProblem | 'asleep' | 'opened'
 
@@ -69,7 +71,7 @@ const NOTICES: Record<NoticeKind, Notice> = {
     text: UTILITY_RESTARTING_HINT,
   },
   asleep: {
-    icon: Moon,
+    icon: WakingMoon,
     iconLook: 'text-ink-muted',
     title: ASLEEP,
     text: ASLEEP_HINT,
@@ -125,12 +127,15 @@ const NOTICES: Record<NoticeKind, Notice> = {
  *  Always there, so it can fade out as well as in. */
 export function BoardNotice({ kind }: { kind: NoticeKind | null }) {
   const busy = useDeviceStore(s => s.busy)
+  // Still so while the card fades out, or it would go back to "Wake" on its way.
+  const up = useDeviceStore(s => s.waking || !s.overview?.asleep)
   const setStatus = useAppStore(s => s.setStatus)
   // Keeps its words while it fades out.
   const [last, setLast] = useState<NoticeKind>(kind ?? 'unplugged')
   if (kind !== null && kind !== last) setLast(kind)
   const { action, ...notice } = NOTICES[kind ?? last]
   const shown = kind !== null
+  const waking = (kind ?? last) === 'asleep' && up
 
   const act = useCallback(() => {
     action?.run().catch((e: unknown) => setStatus({ kind: 'error', text: errorMessage(e) }))
@@ -147,11 +152,14 @@ export function BoardNotice({ kind }: { kind: NoticeKind | null }) {
         className={`max-w-full transition-transform ease-out ${shown ? 'translate-y-0 scale-100 delay-100 duration-300' : 'translate-y-1 scale-[0.98] duration-200'}`}
       >
         <NoticeCard {...notice}>
-          {action && (
-            <button type="button" className={btnPrimary} onClick={act} disabled={busy}>
-              {action.label}
-            </button>
-          )}
+          {action &&
+            (action.label === WAKE ? (
+              <WakeButton waking={waking} busy={busy} onClick={act} />
+            ) : (
+              <button type="button" className={btnPrimary} onClick={act} disabled={busy}>
+                {action.label}
+              </button>
+            ))}
         </NoticeCard>
       </div>
     </div>

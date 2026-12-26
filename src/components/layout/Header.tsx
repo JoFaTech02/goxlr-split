@@ -63,16 +63,19 @@ export function Header() {
 
   // Going to sleep takes a few seconds while the faders come down one by one. The button says
   // so the whole time, instead of looking stuck.
-  const [switching, setSwitching] = useState<'sleep' | 'wake' | null>(null)
+  const [pressed, setPressed] = useState<'sleep' | 'wake' | null>(null)
+  // Wake can also be pressed on the card over the mixer.
+  const waking = useDeviceStore(s => s.waking)
+  const switching = waking ? 'wake' : pressed
   const switchSleep = useCallback(async () => {
     if (switching) return
-    setSwitching(asleep ? 'wake' : 'sleep')
+    setPressed(asleep ? 'wake' : 'sleep')
     try {
       await setAsleep(!asleep)
     } catch (e) {
       setStatus({ kind: 'error', text: errorMessage(e) })
     } finally {
-      setSwitching(null)
+      setPressed(null)
     }
   }, [asleep, switching, setAsleep, setStatus])
 
