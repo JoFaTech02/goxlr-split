@@ -18,6 +18,7 @@ import {
   MUTED,
   NO_FADER,
   QUIET_TITLE,
+  STILL_MUTED,
   SYSTEM,
   faderLabel,
   quietApps,
@@ -26,7 +27,7 @@ import {
   volumeText,
 } from '../../lib/text'
 import type { AppRow, MixerChannel } from '../../lib/types'
-import { chipName, dimmed, dropHint, faderFill, hint, levelFill, meterTrack, muteBadge, strip, stripAction, stripName, stripSub, stripTarget } from '../../lib/ui'
+import { chipName, dimmed, dropHint, faderFill, hint, levelFill, meterTrack, muteBadge, strip, stripAction, stripName, stripStillMuted, stripSub, stripTarget, subLine } from '../../lib/ui'
 import { useAppStore } from '../../stores/appStore'
 import { useBoardNotice, useDeviceStore, useUtilityOn } from '../../stores/deviceStore'
 import { Switch } from '../ui/Switch'
@@ -37,6 +38,24 @@ import { BoardNotice } from './BoardNotice'
 /** A muted channel steps back: its name and its apps fade, the mute badge does not. */
 const MUTED_LOOK = 'opacity-45'
 const MIC_SOURCE = [MIC]
+/** How long the muted faders say so after Wake. */
+const STILL_MUTED_MS = 5000
+
+/** True for a moment after the sleep card has gone. */
+function useJustWoke(notice: ReturnType<typeof useBoardNotice>) {
+  const [last, setLast] = useState(notice)
+  const [justWoke, setJustWoke] = useState(false)
+  if (notice !== last) {
+    setLast(notice)
+    setJustWoke(notice === null && last === 'asleep')
+  }
+  useEffect(() => {
+    if (!justWoke) return
+    const timer = window.setTimeout(() => setJustWoke(false), STILL_MUTED_MS)
+    return () => window.clearTimeout(timer)
+  }, [justWoke])
+  return justWoke
+}
 
 export function Board() {
   const mixer = useDeviceStore(s => s.overview?.mixer)
@@ -49,6 +68,7 @@ export function Board() {
   const setStatus = useAppStore(s => s.setStatus)
   const notice = useBoardNotice()
   const clear = notice === null
+  const justWoke = useJustWoke(notice)
 
   // Left to right as on the desk: faders by letter, then the channels without one.
   const ordered = useMemo(
@@ -125,12 +145,13 @@ export function Board() {
       >
         {strips.map(channel =>
           channel.channel === MIC_CHANNEL ? (
-            <MicStrip key={channel.channel} channel={channel} utilityOn={utilityOn} />
+            <MicStrip key={channel.channel} channel={channel} utilityOn={utilityOn} justWoke={justWoke} />
           ) : (
             <OutputStrip
               key={channel.channel}
               channel={channel}
               utilityOn={utilityOn}
+              justWoke={justWoke}
               rows={rows}
               outputs={outputs}
               locked={locked}
@@ -150,12 +171,16 @@ export function Board() {
   )
 }
 
+type StripHeadProps = { channel: MixerChannel; utilityOn: boolean; justWoke: boolean; sources?: string[] }
+
 /** The top of a strip: the fader's own display, and a read-out of where the mixer has it. */
 /** `sources` are what feed this channel's meter: the routed apps, or the mic. None means it is never measured. */
-function StripHead({ channel, utilityOn, sources }: { channel: MixerChannel; utilityOn: boolean; sources?: string[] }) {
+function StripHead({ channel, utilityOn, justWoke, sources }: StripHeadProps) {
   const liveLevels = useDeviceStore(s => s.overview?.liveLevels ?? true)
   const name = channel.faderName ?? channel.channel
   const muted = utilityOn && channel.muted
+  const stillMuted = muted && justWoke
+  const look = muted ? MUTED_LOOK : ''
   const level = useRef<HTMLDivElement>(null)
   const key = sources?.join('|') ?? ''
 
@@ -168,14 +193,19 @@ function StripHead({ channel, utilityOn, sources }: { channel: MixerChannel; uti
   return (
     <div className="flex flex-col gap-2">
       <div className="flex min-w-0 items-start gap-2 px-0.5">
-        <div className={`flex min-w-0 flex-1 flex-col gap-px ${muted ? MUTED_LOOK : ''}`}>
-          <span className={stripName}>{name}</span>
+        <div className="flex min-w-0 flex-1 flex-col gap-px">
+          <span className={`${stripName} ${look}`}>{name}</span>
           {/* Always both halves. A display that says "Mic" on the Mic fader is still a name. */}
-          <span className={stripSub}>
-            {channel.fader ? faderLabel(channel.fader) : NO_FADER} · {channel.channel}
+          <span className="grid grid-cols-1">
+            <span aria-hidden={stillMuted} className={`${stripSub} ${subLine} ${stillMuted ? 'opacity-0' : look}`}>
+              {channel.fader ? faderLabel(channel.fader) : NO_FADER} · {channel.channel}
+            </span>
+            <span aria-hidden={!stillMuted} className={`${stripStillMuted} ${subLine} ${stillMuted ? '' : 'opacity-0'}`}>
+              {STILL_MUTED}
+            </span>
           </span>
         </div>
-        {/* Muted is said once, by the badge, where the eye already is. No bar, no word. */}
+        {/* Muted is said by the badge, where the eye already is. No bar, and no word but right after Wake. */}
         {muted && (
           <span className={muteBadge} title={MUTED} aria-label={MUTED}>
             <VolumeX className="size-4" strokeWidth={2} />
@@ -202,6 +232,7 @@ function StripHead({ channel, utilityOn, sources }: { channel: MixerChannel; uti
 type OutputStripProps = {
   channel: MixerChannel
   utilityOn: boolean
+  justWoke: boolean
   rows: AppRow[]
   outputs: MixerChannel[]
   locked: boolean
@@ -209,7 +240,7 @@ type OutputStripProps = {
   onDecline: (app: AppRow) => void
 }
 
-function OutputStrip({ channel, utilityOn, rows, outputs, locked, onMove, onDecline }: OutputStripProps) {
+function OutputStrip({ channel, utilityOn, justWoke, rows, outputs, locked, onMove, onDecline }: OutputStripProps) {
   const dragging = useAppStore(s => s.dragging)
   const setDragging = useAppStore(s => s.setDragging)
   const showQuiet = useDeviceStore(s => s.overview?.showQuietApps ?? false)
@@ -249,7 +280,7 @@ function OutputStrip({ channel, utilityOn, rows, outputs, locked, onMove, onDecl
         if (app && accepts) onMove(app, channel.channel)
       }}
     >
-      <StripHead channel={channel} utilityOn={utilityOn} sources={sources} />
+      <StripHead channel={channel} utilityOn={utilityOn} justWoke={justWoke} sources={sources} />
       <div
         className={`-mx-1 flex min-h-0 flex-1 flex-col gap-1.5 overflow-y-auto px-1 pb-1 transition-opacity ${utilityOn && channel.muted ? MUTED_LOOK : ''}`}
       >
@@ -291,7 +322,7 @@ function OutputStrip({ channel, utilityOn, rows, outputs, locked, onMove, onDecl
 
 /** Apps cannot be given a mic one by one, so the mic strip speaks for all of them:
     what they hear, and what friends on a call hear on top of the voice. */
-function MicStrip({ channel, utilityOn }: { channel: MixerChannel; utilityOn: boolean }) {
+function MicStrip({ channel, utilityOn, justWoke }: { channel: MixerChannel; utilityOn: boolean; justWoke: boolean }) {
   const input = useDeviceStore(s => s.overview?.status.defaultInput ?? null)
   const ours = useDeviceStore(s => s.overview?.status.defaultsAreOurs ?? false)
   const extras = useDeviceStore(s => s.overview?.chatMicExtras)
@@ -317,7 +348,7 @@ function MicStrip({ channel, utilityOn }: { channel: MixerChannel; utilityOn: bo
 
   return (
     <li className={strip}>
-      <StripHead channel={channel} utilityOn={utilityOn} sources={MIC_SOURCE} />
+      <StripHead channel={channel} utilityOn={utilityOn} justWoke={justWoke} sources={MIC_SOURCE} />
       <div className={`flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto transition-opacity ${utilityOn && channel.muted ? MUTED_LOOK : ''}`}>
         <div className="flex flex-col gap-1.5 px-0.5">
           <span className="text-caption font-medium text-ink-muted">{MIC_HEARD}</span>

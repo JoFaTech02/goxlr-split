@@ -94,6 +94,8 @@ export const QUIET_TITLE = 'Open, but not making sound right now'
 // Strips
 export const NO_FADER = 'No fader'
 export const MUTED = 'Muted'
+/** Right after Wake, so a fader that stays down does not look like Wake failed. */
+export const STILL_MUTED = 'Still muted'
 export const faderLabel = (letter: string) => `Fader ${letter}`
 export const MIC_HEARD = 'Apps hear'
 /** The device name without the "(GoXLR)" every split device carries: on this card it is noise. */

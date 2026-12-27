@@ -82,6 +82,10 @@ export const stripName = 'text-title leading-[22px] font-semibold tracking-[-0.0
 /** Says "muted" from across the room: an amber disc with the icon, beside the channel name. */
 export const muteBadge = 'grid size-7 shrink-0 place-items-center rounded-full bg-warning/15 text-warning'
 export const stripSub = 'truncate text-caption text-ink-faint'
+/** Never cut short: on the narrowest strip it reaches in under the mute badge. */
+export const stripStillMuted = 'whitespace-nowrap text-caption font-medium text-warning'
+/** Two lines in one place, one fading into the other, so nothing moves. */
+export const subLine = 'col-start-1 row-start-1 transition-opacity duration-300 ease-out'
 
 /** An app sitting on a strip: a small card of its own. Names wrap to two lines rather than clip. */
 export const appChip =
