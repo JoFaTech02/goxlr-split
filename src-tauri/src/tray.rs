@@ -1,4 +1,3 @@
-use std::process::Command;
 use std::sync::Mutex;
 
 use tauri::{
@@ -10,8 +9,7 @@ use tauri::{
 use crate::commands::devices::{self, AppSettings, OVERVIEW_CHANGED};
 use crate::router::Router;
 use crate::split::Status;
-use crate::utility::APP_NAME as UTILITY_APP;
-use crate::{show, sleep, split};
+use crate::{show, sleep, split, utility};
 
 pub const MAIN_WINDOW: &str = "main";
 
@@ -156,10 +154,9 @@ fn build_menu(app: &AppHandle, status_line: &str) -> tauri::Result<Menu<Wry>> {
     )
 }
 
+/// Waits for its window to come up, so not on the main thread.
 fn open_utility() {
-    if let Err(e) = Command::new("open").args(["-a", UTILITY_APP]).spawn() {
-        eprintln!("Could not open the {UTILITY_APP}: {e}");
-    }
+    std::thread::spawn(utility::open_window);
 }
 
 /// Menu events arrive on the main thread, and the show takes twelve seconds.

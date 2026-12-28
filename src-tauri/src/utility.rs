@@ -13,13 +13,16 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
+use objc2_app_kit::{NSApplicationActivationOptions, NSWorkspace};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 /// The mixer itself: faders, mutes and the routing table live there, not here.
-pub const APP_NAME: &str = "GoXLR Utility";
+const APP_NAME: &str = "GoXLR Utility";
 /// The part of it that talks to the mixer. It runs with or without the Utility's window.
 const DAEMON: &str = "goxlr-daemon";
+/// Its window, which is a program of its own.
+const WINDOW: &str = "goxlr-utility-ui";
 const BUNDLE_ID: &str = "com.github.goxlr-on-linux.goxlr-utility";
 const DOWNLOAD_PAGE: &str = "https://github.com/GoXLR-on-Linux/goxlr-utility/releases/latest";
 /// How long a fresh one gets to come up and find the mixer before the window says something is
@@ -36,9 +39,14 @@ const SILENCE_GAP: Duration = Duration::from_secs(15);
 /// How long it gets to quit by itself in a restart.
 const QUIT_TIMEOUT: Duration = Duration::from_secs(3);
 const QUIT_POLL: Duration = Duration::from_millis(100);
+/// How long its window gets to come up before this app stops waiting to bring it forward.
+const WINDOW_TIMEOUT: Duration = Duration::from_secs(5);
+const WINDOW_POLL: Duration = Duration::from_millis(100);
 const UTILITY_ADDRESS: &str = "localhost:14564";
 const REQUEST: &[u8] = b"GET /api/get-devices HTTP/1.0\r\nHost: localhost\r\n\r\n";
-const STOP_REQUEST: &str = "POST /api/command HTTP/1.0\r\nHost: localhost\r\nContent-Type: application/json\r\nContent-Length: 23\r\n\r\n{\"Daemon\":\"StopDaemon\"}";
+/// What the daemon itself is asked, not the mixer.
+const STOP: &str = "StopDaemon";
+const SHOW_WINDOW: &str = "Activate";
 const COMMAND_PATH: &str = "/api/command";
 const COMMAND_OK: &str = "\"Ok\"";
 const TIMEOUT: Duration = Duration::from_millis(400);
@@ -424,7 +432,7 @@ pub fn restart_in_background() {
 
 /// Asks it to quit, and ends it when it does not: a frozen one never gets to the question.
 fn stop() {
-    if exchange(STOP_REQUEST.as_bytes()).is_some() && gone_in_time() {
+    if exchange(daemon_request(STOP).as_bytes()).is_some() && gone_in_time() {
         return;
     }
     let _ = Command::new("pkill").args(["-KILL", "-x", DAEMON]).status();
@@ -440,6 +448,41 @@ fn gone_in_time() -> bool {
         std::thread::sleep(QUIT_POLL);
     }
     true
+}
+
+/// Brings up its window. macOS only opens the app when none of it runs: with the daemon already
+/// there, opening it does nothing, so the daemon is asked instead. Can block for some seconds.
+pub fn open_window() {
+    if bring_window_forward() {
+        return;
+    }
+    let asked = exchange(daemon_request(SHOW_WINDOW).as_bytes())
+        .is_some_and(|answer| answer.trim() == COMMAND_OK);
+    if !asked {
+        if let Err(e) = Command::new("open").args(["-a", APP_NAME]).spawn() {
+            eprintln!("Could not open the {APP_NAME}: {e}");
+        }
+        return;
+    }
+    // It can come up behind the other windows.
+    let start = Instant::now();
+    while !bring_window_forward() && start.elapsed() < WINDOW_TIMEOUT {
+        std::thread::sleep(WINDOW_POLL);
+    }
+}
+
+/// False when it has no window open.
+fn bring_window_forward() -> bool {
+    NSWorkspace::sharedWorkspace()
+        .runningApplications()
+        .iter()
+        .find(|app| {
+            app.localizedName()
+                .is_some_and(|name| name.to_string() == WINDOW)
+        })
+        .is_some_and(|app| {
+            app.activateWithOptions(NSApplicationActivationOptions::ActivateAllWindows)
+        })
 }
 
 /// Its download page, in the browser.
@@ -658,6 +701,14 @@ pub(crate) fn connect() -> Option<TcpStream> {
     stream.set_read_timeout(Some(TIMEOUT)).ok()?;
     stream.set_write_timeout(Some(TIMEOUT)).ok()?;
     Some(stream)
+}
+
+fn daemon_request(command: &str) -> String {
+    let body = serde_json::json!({ "Daemon": command }).to_string();
+    format!(
+        "POST {COMMAND_PATH} HTTP/1.0\r\nHost: localhost\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}",
+        body.len()
+    )
 }
 
 /// HTTP/1.0 keeps the body plain: no chunking to undo.
@@ -998,8 +1049,10 @@ mod tests {
     }
 
     #[test]
-    fn the_stop_request_gives_its_own_length() {
-        let (head, body) = STOP_REQUEST.split_once("\r\n\r\n").unwrap();
+    fn a_daemon_request_gives_its_own_length() {
+        let request = daemon_request(SHOW_WINDOW);
+        let (head, body) = request.split_once("\r\n\r\n").unwrap();
+        assert_eq!(body, r#"{"Daemon":"Activate"}"#);
         assert!(head.ends_with(&format!("Content-Length: {}", body.len())));
     }
 
