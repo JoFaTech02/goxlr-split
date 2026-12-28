@@ -17,6 +17,7 @@ import {
   LOGIN_HINT,
   OPEN_UTILITY,
   OPEN_UTILITY_HINT,
+  OPEN_UTILITY_NOW,
   SLEEP_WITH_MAC,
   SLEEP_WITH_MAC_HINT,
   MIC_DRIVER,
@@ -45,10 +46,6 @@ import {
   SUGGEST_HINT,
   THEME,
   THEME_NAMES,
-  UTILITY,
-  UTILITY_HINT,
-  UTILITY_OPEN,
-  UTILITY_OPEN_TITLE,
   defaultsNow,
   deviceTitle,
   devicesNeedAttention,
@@ -57,7 +54,7 @@ import {
   setupOkLine,
 } from '../../lib/text'
 import type { MicDriverState, Place, Theme } from '../../lib/types'
-import { btnDangerSmall, btnRemoveSmall, btnRestart, btnSecondarySmall, chip, chipProblem, hint, panel } from '../../lib/ui'
+import { btnDangerSmall, btnRemoveSmall, btnRestart, btnSecondary, btnSecondarySmall, chip, chipProblem, hint, panel } from '../../lib/ui'
 import { useAppStore } from '../../stores/appStore'
 import { useDeviceStore, useExistingCount, useProblem, useUtilityOn } from '../../stores/deviceStore'
 import { Mark } from '../ui/Mark'
@@ -162,10 +159,34 @@ function StatusCard() {
           </div>
         )}
       </div>
+      <ShowUtilityButton />
       <button type="button" className={`${btnRestart} shrink-0`} onClick={() => setSetupAgain(true)}>
         {SETUP_AGAIN}
       </button>
     </div>
+  )
+}
+
+function ShowUtilityButton() {
+  const notInstalled = useDeviceStore(s => s.overview?.utility === 'notInstalled')
+  const save = useSave()
+  const [opening, setOpening] = useState(false)
+
+  const open = useCallback(async () => {
+    setOpening(true)
+    await save(api.showUtility)
+    setOpening(false)
+  }, [save])
+
+  return (
+    <button
+      type="button"
+      className={`${btnSecondary} shrink-0`}
+      disabled={opening || notInstalled}
+      onClick={open}
+    >
+      {OPEN_UTILITY_NOW}
+    </button>
   )
 }
 
@@ -351,9 +372,6 @@ function AppGroup() {
       <Row id="open-utility" title={OPEN_UTILITY} description={OPEN_UTILITY_HINT}>
         <Switch id="open-utility" checked={openUtility} disabled={busy} onChange={on => void save(() => setOpenUtility(on))} />
       </Row>
-      <Row id="show-utility" title={UTILITY} description={UTILITY_HINT}>
-        <ShowUtilityButton />
-      </Row>
       <Row id="sleep-with-mac" title={SLEEP_WITH_MAC} description={SLEEP_WITH_MAC_HINT}>
         <Switch id="sleep-with-mac" checked={sleepWithMac} disabled={busy} onChange={on => void save(() => setSleepWithMac(on))} />
       </Row>
@@ -370,31 +388,6 @@ function AppGroup() {
         />
       </Row>
     </Group>
-  )
-}
-
-function ShowUtilityButton() {
-  const notInstalled = useDeviceStore(s => s.overview?.utility === 'notInstalled')
-  const save = useSave()
-  const [opening, setOpening] = useState(false)
-
-  const open = useCallback(async () => {
-    setOpening(true)
-    await save(api.showUtility)
-    setOpening(false)
-  }, [save])
-
-  return (
-    <button
-      type="button"
-      className={`${btnSecondarySmall} shrink-0`}
-      title={UTILITY_OPEN_TITLE}
-      aria-label={UTILITY_OPEN_TITLE}
-      disabled={opening || notInstalled}
-      onClick={open}
-    >
-      {UTILITY_OPEN}
-    </button>
   )
 }
 
