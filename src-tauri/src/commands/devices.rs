@@ -400,6 +400,15 @@ pub async fn start_utility(app: AppHandle) -> Result<Overview, AppError> {
     Ok(overview(&app, split::status()))
 }
 
+/// The Open button in Setup. Answers when the window is up.
+#[tauri::command]
+pub async fn show_utility() -> Result<(), AppError> {
+    tauri::async_runtime::spawn_blocking(utility::open_window)
+        .await
+        .map_err(|e| UtilityError::Refused(e.to_string()))?;
+    Ok(())
+}
+
 /// The Restart button on the mixer, when the Utility runs but is of no use.
 #[tauri::command]
 pub async fn restart_utility(app: AppHandle) -> Result<Overview, AppError> {

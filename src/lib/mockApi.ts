@@ -213,6 +213,7 @@ export const mockApi: Api = {
     return result()
   },
   startUtility: () => openUtility('starting'),
+  showUtility: () => new Promise(resolve => window.setTimeout(resolve, 500)),
   restartUtility: () => openUtility('restarting'),
   downloadUtility: async () => {},
   restartEngine: () => {

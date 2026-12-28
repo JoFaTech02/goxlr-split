@@ -45,6 +45,10 @@ import {
   SUGGEST_HINT,
   THEME,
   THEME_NAMES,
+  UTILITY,
+  UTILITY_HINT,
+  UTILITY_OPEN,
+  UTILITY_OPEN_TITLE,
   defaultsNow,
   deviceTitle,
   devicesNeedAttention,
@@ -347,6 +351,9 @@ function AppGroup() {
       <Row id="open-utility" title={OPEN_UTILITY} description={OPEN_UTILITY_HINT}>
         <Switch id="open-utility" checked={openUtility} disabled={busy} onChange={on => void save(() => setOpenUtility(on))} />
       </Row>
+      <Row id="show-utility" title={UTILITY} description={UTILITY_HINT}>
+        <ShowUtilityButton />
+      </Row>
       <Row id="sleep-with-mac" title={SLEEP_WITH_MAC} description={SLEEP_WITH_MAC_HINT}>
         <Switch id="sleep-with-mac" checked={sleepWithMac} disabled={busy} onChange={on => void save(() => setSleepWithMac(on))} />
       </Row>
@@ -363,6 +370,31 @@ function AppGroup() {
         />
       </Row>
     </Group>
+  )
+}
+
+function ShowUtilityButton() {
+  const notInstalled = useDeviceStore(s => s.overview?.utility === 'notInstalled')
+  const save = useSave()
+  const [opening, setOpening] = useState(false)
+
+  const open = useCallback(async () => {
+    setOpening(true)
+    await save(api.showUtility)
+    setOpening(false)
+  }, [save])
+
+  return (
+    <button
+      type="button"
+      className={`${btnSecondarySmall} shrink-0`}
+      title={UTILITY_OPEN_TITLE}
+      aria-label={UTILITY_OPEN_TITLE}
+      disabled={opening || notInstalled}
+      onClick={open}
+    >
+      {UTILITY_OPEN}
+    </button>
   )
 }
 
