@@ -38,6 +38,9 @@ import { BoardNotice } from './BoardNotice'
 /** A muted channel steps back: its name and its apps fade, the mute badge does not. */
 const MUTED_LOOK = 'opacity-45'
 const MIC_SOURCE = [MIC]
+/** The mic strip holds a name and a switch side by side, so it stops shrinking before the others do. */
+const MIC_COLUMN = 'minmax(154px, 1fr)'
+const COLUMN = 'minmax(0, 1fr)'
 /** How long the muted faders say so after Wake. */
 const STILL_MUTED_MS = 5000
 
@@ -141,7 +144,7 @@ export function Board() {
         inert={!clear}
         // Comes back slower than it goes, so reconnecting reads as the desk opening up again.
         className={`grid min-h-0 flex-1 gap-2 transition-[opacity,filter] ease-out ${clear ? 'duration-500' : `${dimmed} pointer-events-none blur-sm duration-300`}`}
-        style={{ gridTemplateColumns: `repeat(${Math.max(strips.length, 1)}, minmax(0, 1fr))` }}
+        style={{ gridTemplateColumns: strips.map(s => (s.channel === MIC_CHANNEL ? MIC_COLUMN : COLUMN)).join(' ') }}
       >
         {strips.map(channel =>
           channel.channel === MIC_CHANNEL ? (
