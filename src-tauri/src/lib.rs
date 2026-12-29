@@ -71,6 +71,7 @@ pub fn run() {
             devices::set_open_utility,
             devices::set_sleep_with_mac,
             devices::start_utility,
+            devices::show_utility,
             devices::restart_utility,
             devices::download_utility,
             devices::restart_engine,

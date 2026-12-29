@@ -17,6 +17,8 @@ export type Api = {
   setDesign: (theme: Theme, liveLevels: boolean) => Promise<Overview>
   /** Starts the GoXLR Utility without bringing its window up. */
   startUtility: () => Promise<Overview>
+  /** Brings its window up, in front of the others. Resolves when the window is there. */
+  showUtility: () => Promise<void>
   /** Closes it, by force if it has frozen, and starts it again. */
   restartUtility: () => Promise<Overview>
   /** Opens its download page in the browser. */

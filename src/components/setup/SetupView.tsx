@@ -17,6 +17,7 @@ import {
   LOGIN_HINT,
   OPEN_UTILITY,
   OPEN_UTILITY_HINT,
+  OPEN_UTILITY_NOW,
   SLEEP_WITH_MAC,
   SLEEP_WITH_MAC_HINT,
   MIC_DRIVER,
@@ -53,7 +54,7 @@ import {
   setupOkLine,
 } from '../../lib/text'
 import type { MicDriverState, Place, Theme } from '../../lib/types'
-import { btnDangerSmall, btnRemoveSmall, btnRestart, btnSecondarySmall, chip, chipProblem, hint, panel } from '../../lib/ui'
+import { btnDangerSmall, btnRemoveSmall, btnRestart, btnSecondary, btnSecondarySmall, chip, chipProblem, hint, panel } from '../../lib/ui'
 import { useAppStore } from '../../stores/appStore'
 import { useDeviceStore, useExistingCount, useProblem, useUtilityOn } from '../../stores/deviceStore'
 import { Mark } from '../ui/Mark'
@@ -158,10 +159,34 @@ function StatusCard() {
           </div>
         )}
       </div>
+      <ShowUtilityButton />
       <button type="button" className={`${btnRestart} shrink-0`} onClick={() => setSetupAgain(true)}>
         {SETUP_AGAIN}
       </button>
     </div>
+  )
+}
+
+function ShowUtilityButton() {
+  const notInstalled = useDeviceStore(s => s.overview?.utility === 'notInstalled')
+  const save = useSave()
+  const [opening, setOpening] = useState(false)
+
+  const open = useCallback(async () => {
+    setOpening(true)
+    await save(api.showUtility)
+    setOpening(false)
+  }, [save])
+
+  return (
+    <button
+      type="button"
+      className={`${btnSecondary} shrink-0`}
+      disabled={opening || notInstalled}
+      onClick={open}
+    >
+      {OPEN_UTILITY_NOW}
+    </button>
   )
 }
 
